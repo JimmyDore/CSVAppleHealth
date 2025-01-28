@@ -1,0 +1,4 @@
+.specstory/
+venv/
+credentials.json
+token.pickle
