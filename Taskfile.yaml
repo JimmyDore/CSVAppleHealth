@@ -20,17 +20,36 @@ tasks:
       - ssh {{.REMOTE_HOST}} "mkdir -p {{.REMOTE_DIR}}"
       # Sync files excluding unnecessary files
       - rsync -av --exclude 'venv' --exclude '.git' --exclude '__pycache__' --exclude '*.pyc' ./ {{.REMOTE_HOST}}:{{.REMOTE_DIR}}/
-      # Verify .env file exists and has content
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && cat .env | wc -l"
-      # Build and start the container on the remote server
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker-compose up -d --build"
+      # Make the run script executable
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && chmod +x run-health-tracker.sh"
+      # Build the container
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker compose build"
 
   logs:
     desc: View container logs
     cmds:
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker-compose logs -f"
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker compose logs -f"
 
   stop:
     desc: Stop the container
     cmds:
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker-compose down"
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker compose down"
+
+  setup-cron:
+    desc: Set up cron job to run container at specific times
+    cmds:
+      - |
+        ssh {{.REMOTE_HOST}} "crontab -l > mycron || touch mycron && \
+        echo '0 8 * * * {{.REMOTE_DIR}}/run-health-tracker.sh > {{.REMOTE_DIR}}/cron.log 2>&1' >> mycron && \
+        crontab mycron && \
+        rm mycron"
+
+  check-logs:
+    desc: Check the cron job logs
+    cmds:
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && tail -f cron.log"
+
+  remove-cron:
+    desc: Remove the cron job
+    cmds:
+      - ssh {{.REMOTE_HOST}} "crontab -l | grep -v '{{.REMOTE_DIR}}' | crontab -"

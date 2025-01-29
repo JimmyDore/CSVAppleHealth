@@ -4,7 +4,6 @@ services:
   apple-health-tracker:
     build: .
     container_name: apple-health-tracker
-    restart: always
     env_file:
       - .env
     volumes:
@@ -12,6 +11,9 @@ services:
       - ./credentials.json:/app/credentials.json
       - ./token.pickle:/app/token.pickle
     command: python app/main.py
+    # Add these to ensure clean runs
+    stop_signal: SIGINT
+    stop_grace_period: 1m
 
 volumes:
   google-credentials:
