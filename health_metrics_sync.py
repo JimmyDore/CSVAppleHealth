@@ -208,14 +208,16 @@ def analyze_weight_evolution(health_data):
         - 1800  # Resting energy fixé à 1800
     )
     
-    # Calcul de la perte de poids théorique (1kg = 7700kcal)
+    # Calcul de la variation de poids théorique (1kg = 7700kcal)
+    # Un déficit calorique positif = gain de poids
+    # Un déficit calorique négatif = perte de poids
     KCAL_PER_KG = 7700
     
-    # Perte de poids basée sur les capteurs
-    analysis_df['weight_loss_sensor'] = analysis_df['calory_deficit_sensor'] / (-KCAL_PER_KG)
+    # Variation de poids basée sur les capteurs
+    analysis_df['weight_change_sensor'] = analysis_df['calory_deficit_sensor'] / KCAL_PER_KG
     
-    # Perte de poids moins optimiste
-    analysis_df['weight_loss_conservative'] = analysis_df['calory_deficit_conservative'] / (-KCAL_PER_KG)
+    # Variation de poids moins optimiste
+    analysis_df['weight_change_conservative'] = analysis_df['calory_deficit_conservative'] / KCAL_PER_KG
     
     return analysis_df
 
@@ -236,8 +238,9 @@ def plot_weight_evolution(analysis_df):
 
     # Calcule les poids théoriques cumulés à partir de 82kg
     START_WEIGHT = 82
-    df_sorted['theoretical_weight_sensor'] = START_WEIGHT + df_sorted['weight_loss_sensor'].cumsum()
-    df_sorted['theoretical_weight_conservative'] = START_WEIGHT + df_sorted['weight_loss_conservative'].cumsum()
+    # Maintenant on ajoute les variations de poids (qui sont déjà positives pour les gains et négatives pour les pertes)
+    df_sorted['theoretical_weight_sensor'] = START_WEIGHT + df_sorted['weight_change_sensor'].cumsum()
+    df_sorted['theoretical_weight_conservative'] = START_WEIGHT + df_sorted['weight_change_conservative'].cumsum()
     
 
     # Crée le graphique
@@ -320,8 +323,8 @@ def main():
         'Resting Energy (kcal)', 'resting_energy',
         'calory_deficit_sensor',
         'calory_deficit_conservative',
-        'weight_loss_sensor',
-        'weight_loss_conservative'
+        'weight_change_sensor',
+        'weight_change_conservative'
     ]
     print(weight_analysis[columns_to_display])
     
