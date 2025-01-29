@@ -1,5 +1,6 @@
 import pandas as pd
 import matplotlib.pyplot as plt
+import os
 
 def analyze_weight_evolution(health_data):
     """Analyse l'évolution du poids et calcule les déficits caloriques."""
@@ -47,33 +48,43 @@ def analyze_weight_evolution(health_data):
     
     return analysis_df
 
-def plot_weight_evolution(analysis_df):
-    """Crée un graphique comparant l'évolution réelle et théorique du poids."""
+def plot_weight_evolution(analysis_df, days=30, save_path=None):
+    """Crée un graphique comparant l'évolution réelle et théorique du poids.
+    
+    Args:
+        analysis_df: DataFrame contenant les données d'analyse
+        days: Nombre de jours précédents à afficher
+        save_path: Chemin où sauvegarder l'image. Si None, affiche le graphique
+    """
     # Convertit la colonne Date en datetime si ce n'est pas déjà fait
     analysis_df['Date'] = pd.to_datetime(analysis_df['Date'])
     
     # Exclut le jour courant
-    current_date = pd.Timestamp.now().normalize()  # Date du jour sans l'heure
+    current_date = pd.Timestamp.now().normalize()
     df_filtered = analysis_df[analysis_df['Date'].dt.normalize() < current_date]
 
-    # Only the last 30 days
-    df_filtered = analysis_df[analysis_df['Date'] > (pd.Timestamp.now() - pd.Timedelta(days=30))]
+    # Filter for the specified number of days
+    df_filtered = df_filtered[df_filtered['Date'] > (pd.Timestamp.now() - pd.Timedelta(days=days))]
     
     # Trie les données par date
     df_sorted = df_filtered.sort_values('Date')
 
     # Calcule les poids théoriques cumulés à partir de 82kg
     START_WEIGHT = 82
-    # Maintenant on ajoute les variations de poids (qui sont déjà positives pour les gains et négatives pour les pertes)
     df_sorted['theoretical_weight_sensor'] = START_WEIGHT + df_sorted['weight_change_sensor'].cumsum()
     df_sorted['theoretical_weight_conservative'] = START_WEIGHT + df_sorted['weight_change_conservative'].cumsum()
-    
 
     # Crée le graphique
     plt.figure(figsize=(12, 6))
     
+    # Add weekend highlighting without legend entry
+    date_range = pd.date_range(start=df_sorted['Date'].min(), end=df_sorted['Date'].max())
+    for date in date_range:
+        if date.weekday() >= 5:  # 5 = Saturday, 6 = Sunday
+            plt.axvspan(date, date + pd.Timedelta(days=1), 
+                       alpha=0.1, color='gray', label=None)
+    
     # Trace les trois lignes
-    # Only plot non-NaN weight values and connect them
     weight_data = df_sorted[df_sorted['weight'].notna()]
     plt.plot(weight_data['Date'], weight_data['weight'], 
              label='Poids réel', marker='o', linewidth=2, linestyle='-')
@@ -83,7 +94,7 @@ def plot_weight_evolution(analysis_df):
              label='Poids théorique (conservateur)', linestyle=':')
     
     # Personnalise le graphique
-    plt.title('Évolution du poids : réel vs théorique')
+    plt.title(f'Évolution du poids : réel vs théorique (derniers {days} jours)')
     plt.xlabel('Date')
     plt.ylabel('Poids (kg)')
     plt.grid(True, linestyle='--', alpha=0.7)
@@ -95,11 +106,15 @@ def plot_weight_evolution(analysis_df):
     # Ajuste automatiquement les marges
     plt.tight_layout()
     
-    # Affiche le graphique
-    plt.show()
+    if save_path:
+        # Create directory if it doesn't exist
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        plt.savefig(save_path)
+        plt.close()
+    else:
+        plt.show()
 
 def main(combined_health_data):
-
     # Analyse des données
     print("Analyse de l'évolution du poids...")
     weight_analysis = analyze_weight_evolution(combined_health_data)
@@ -120,5 +135,6 @@ def main(combined_health_data):
     ]
     print(weight_analysis[columns_to_display])
     
-    # Création du graphique
-    plot_weight_evolution(weight_analysis)
+    # Generate and save both charts
+    plot_weight_evolution(weight_analysis, days=7, save_path='images/weight_evolution_week.png')
+    plot_weight_evolution(weight_analysis, days=30, save_path='images/weight_evolution_month.png')
