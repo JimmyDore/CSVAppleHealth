@@ -3,9 +3,34 @@ version: '3'
 vars:
   VENV_PATH: venv
   PYTHON_PATH: '{{.VENV_PATH}}/bin/python'
+  TASK_DIR: /Users/jimmydore/Projets/CSVAppleHealth
+  REMOTE_HOST: vpsjim
+  REMOTE_DIR: ~/apple-health-tracker
 
 tasks:
   run:
     desc: Run the main application with environment variables
     cmds:
       - dotenv run {{.PYTHON_PATH}} app/main.py
+      
+  deploy:
+    desc: Deploy the application to the VPS
+    cmds:
+      # Create remote directory if it doesn't exist
+      - ssh {{.REMOTE_HOST}} "mkdir -p {{.REMOTE_DIR}}"
+      # Sync files excluding unnecessary files
+      - rsync -av --exclude 'venv' --exclude '.git' --exclude '__pycache__' --exclude '*.pyc' ./ {{.REMOTE_HOST}}:{{.REMOTE_DIR}}/
+      # Verify .env file exists and has content
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && cat .env | wc -l"
+      # Build and start the container on the remote server
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker-compose up -d --build"
+
+  logs:
+    desc: View container logs
+    cmds:
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker-compose logs -f"
+
+  stop:
+    desc: Stop the container
+    cmds:
+      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker-compose down"

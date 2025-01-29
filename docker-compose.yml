@@ -1,0 +1,17 @@
+version: '3.3'
+
+services:
+  apple-health-tracker:
+    build: .
+    container_name: apple-health-tracker
+    restart: always
+    env_file:
+      - .env
+    volumes:
+      - ./app:/app/app
+      - ./credentials.json:/app/credentials.json
+      - ./token.pickle:/app/token.pickle
+    command: python app/main.py
+
+volumes:
+  google-credentials:
