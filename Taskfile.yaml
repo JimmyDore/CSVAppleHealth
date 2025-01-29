@@ -1,31 +1,11 @@
 version: '3'
 
 vars:
-  VENV_PATH: ./venv
+  VENV_PATH: venv
   PYTHON_PATH: '{{.VENV_PATH}}/bin/python'
 
 tasks:
-  install:
-    desc: Install dependencies in virtual environment
+  run:
+    desc: Run the main application with environment variables
     cmds:
-      - python3 -m venv {{.VENV_PATH}}
-      - {{.VENV_PATH}}/bin/pip install -r requirements.txt
-
-  sync:
-    desc: Run the health metrics sync script
-    cmds:
-      - '{{.PYTHON_PATH}} app/main.py'
-    deps: [check-venv]
-
-  check-venv:
-    internal: true
-    status:
-      - test -d {{.VENV_PATH}}
-    cmds:
-      - echo "Virtual environment not found. Run 'task install' first."
-      - exit 1
-
-  clean:
-    desc: Remove virtual environment
-    cmds:
-      - rm -rf {{.VENV_PATH}}
+      - dotenv run {{.PYTHON_PATH}} app/main.py

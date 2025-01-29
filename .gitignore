@@ -3,3 +3,6 @@ venv/
 credentials.json
 token.pickle
 images/
+.env
+
+*.pyc

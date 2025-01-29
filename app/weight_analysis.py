@@ -1,7 +1,7 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 import os
-
+from slack import SlackNotifier
 def analyze_weight_evolution(health_data):
     """Analyse l'évolution du poids et calcule les déficits caloriques."""
     # Copie du DataFrame pour éviter de modifier l'original
@@ -138,3 +138,19 @@ def main(combined_health_data):
     # Generate and save both charts
     plot_weight_evolution(weight_analysis, days=7, save_path='images/weight_evolution_week.png')
     plot_weight_evolution(weight_analysis, days=30, save_path='images/weight_evolution_month.png')
+    
+    # Send charts to Slack
+    try:
+        slack = SlackNotifier()
+        channel_id = os.environ.get('SLACK_CHANNEL_ID')
+        if not channel_id:
+            print("Warning: SLACK_CHANNEL_ID not set in environment variables")
+            return
+            
+        slack.send_weight_analysis(
+            weekly_chart_path='images/weight_evolution_week.png',
+            monthly_chart_path='images/weight_evolution_month.png',
+            channel=channel_id
+        )
+    except Exception as e:
+        print(f"Failed to send charts to Slack: {e}")
