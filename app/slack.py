@@ -97,44 +97,52 @@ class SlackNotifier:
             logger.error(f"Error joining channel: {e.response['error']}")
             raise
 
-    def send_weight_analysis(self, weekly_chart_path, monthly_chart_path, channel):
-        """Send weight analysis charts to Slack channel.
-        
-        Args:
-            weekly_chart_path: Path to the weekly chart image
-            monthly_chart_path: Path to the monthly chart image
-            channel: Channel ID to send the message to
-        """
+    def send_weight_analysis(self, weekly_chart_path, monthly_chart_path, 
+                            macronutrients_week_path, macronutrients_month_path,
+                            body_composition_week_path, body_composition_month_path,
+                            channel):
+        """Send weight analysis charts to Slack."""
         try:
-            # First try to join the channel
-            self.join_channel(channel)
-            
-            # Then proceed with uploads
-            weekly_upload = self.upload_file(
-                weekly_chart_path,
-                initial_comment="Analyse du poids - 7 derniers jours",
-                channels=channel
+            # Upload all charts
+            weekly_chart = self.client.files_upload_v2(
+                channel=channel,
+                file=weekly_chart_path,
+                title="Évolution du poids (7 jours)"
+            )
+            monthly_chart = self.client.files_upload_v2(
+                channel=channel,
+                file=monthly_chart_path,
+                title="Évolution du poids (30 jours)"
+            )
+            macro_week = self.client.files_upload_v2(
+                channel=channel,
+                file=macronutrients_week_path,
+                title="Macronutriments (7 jours)"
+            )
+            macro_month = self.client.files_upload_v2(
+                channel=channel,
+                file=macronutrients_month_path,
+                title="Macronutriments (30 jours)"
+            )
+            body_comp_week = self.client.files_upload_v2(
+                channel=channel,
+                file=body_composition_week_path,
+                title="Composition corporelle (7 jours)"
+            )
+            body_comp_month = self.client.files_upload_v2(
+                channel=channel,
+                file=body_composition_month_path,
+                title="Composition corporelle (30 jours)"
             )
             
-            monthly_upload = self.upload_file(
-                monthly_chart_path,
-                initial_comment="Analyse du poids - 30 derniers jours",
-                channels=channel
-            )
-
-            # Send a message summarizing the analysis
+            # Send a message with all the charts
             self.client.chat_postMessage(
                 channel=channel,
-                text=":chart_with_upwards_trend: *Analyse de l'évolution du poids*\n"
-                     "Voici les graphiques montrant l'évolution de votre poids :\n"
-                     "• Vue sur 7 jours\n"
-                     "• Vue sur 30 jours\n"
-                     "\nLes zones grisées représentent les weekends."
+                text="Analyse du poids et de la composition corporelle mise à jour"
             )
-
-        except SlackApiError as e:
-            logger.error(f"Error sending weight analysis to Slack: {e.response['error']}")
-            raise
+            
+        except Exception as e:
+            print(f"Error sending charts to Slack: {e}")
 
     def list_channels(self):
         """List all channels the bot has access to."""
