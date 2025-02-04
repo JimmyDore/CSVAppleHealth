@@ -191,104 +191,6 @@ def analyze_macronutrient_distribution(df, days=30, save_path=None):
         plt.show()
     return plt
 
-def plot_body_composition(analysis_df, days=30, save_path=None):
-    """Crée un graphique montrant l'évolution de la composition corporelle.
-    
-    Args:
-        analysis_df: DataFrame contenant les données d'analyse
-        days: Nombre de jours précédents à afficher
-        save_path: Chemin où sauvegarder l'image. Si None, affiche le graphique
-    """
-    # Copie et conversion des données
-    df = analysis_df.copy()
-    df['Date'] = pd.to_datetime(df['Date'])
-    
-    # Conversion des colonnes nécessaires
-    df['weight'] = pd.to_numeric(df['Weight/Body Mass (kg)'].str.replace(',', '.'), errors='coerce')
-    df['body_fat_pct'] = pd.to_numeric(df['Body Fat Percentage (%)'], errors='coerce')
-    df['lean_mass'] = pd.to_numeric(df['Lean Body Mass (kg)'], errors='coerce')
-    
-    # Exclut le jour courant
-    current_date = pd.Timestamp.now().normalize()
-    df = df[df['Date'].dt.normalize() < current_date]
-    
-    # Filtre pour le nombre de jours spécifié
-    df = df[df['Date'] > (pd.Timestamp.now() - pd.Timedelta(days=days))]
-    df = df.sort_values('Date')
-    
-    # Calculs des pourcentages et masses
-    df['fat_mass'] = df['weight'] * (df['body_fat_pct'] / 100)
-    # Calcul du pourcentage de masse maigre
-    df['lean_mass_pct'] = 100 - df['body_fat_pct']
-    
-    # Création de la figure avec deux sous-graphiques
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 12), height_ratios=[1, 1])
-    fig.suptitle(f'Évolution de la composition corporelle (derniers {days} jours)', fontsize=14)
-    
-    # Ajout du surlignage des weekends sur les deux graphiques
-    date_range = pd.date_range(start=df['Date'].min(), end=df['Date'].max())
-    for date in date_range:
-        if date.weekday() >= 5:  # 5 = Saturday, 6 = Sunday
-            ax1.axvspan(date, date + pd.Timedelta(days=1), alpha=0.1, color='gray', label=None)
-            ax2.axvspan(date, date + pd.Timedelta(days=1), alpha=0.1, color='gray', label=None)
-    
-    # Graphique 1: Masses en kg
-    ax1.plot(df['Date'], df['weight'], 
-            label='Poids total', color='blue', marker='o', linewidth=2)
-    
-    if not df['lean_mass'].isna().all():
-        ax1.plot(df['Date'], df['lean_mass'],
-                label='Masse maigre', color='green', marker='s', linewidth=2)
-    
-    if not df['fat_mass'].isna().all():
-        ax1.plot(df['Date'], df['fat_mass'],
-                label='Masse grasse', color='red', marker='^', linewidth=2)
-    
-    ax1.set_xlabel('Date')
-    ax1.set_ylabel('Kilogrammes (kg)')
-    ax1.grid(True, linestyle='--', alpha=0.7)
-    ax1.legend()
-    ax1.tick_params(axis='x', rotation=45)
-    
-    # Graphique 2: Pourcentages
-    if not df['body_fat_pct'].isna().all():
-        ax2.plot(df['Date'], df['body_fat_pct'],
-                label='% Masse grasse', color='red', marker='^', linewidth=2)
-        ax2.plot(df['Date'], df['lean_mass_pct'],
-                label='% Masse maigre', color='green', marker='s', linewidth=2)
-        
-        # Ajout des valeurs en annotations pour le dernier point
-        last_date = df['Date'].iloc[-1]
-        last_fat = df['body_fat_pct'].iloc[-1]
-        last_lean = df['lean_mass_pct'].iloc[-1]
-        
-        if not pd.isna(last_fat):
-            ax2.annotate(f'{last_fat:.1f}%', 
-                        xy=(last_date, last_fat),
-                        xytext=(10, 10),
-                        textcoords='offset points')
-        if not pd.isna(last_lean):
-            ax2.annotate(f'{last_lean:.1f}%', 
-                        xy=(last_date, last_lean),
-                        xytext=(10, -10),
-                        textcoords='offset points')
-    
-    ax2.set_xlabel('Date')
-    ax2.set_ylabel('Pourcentage (%)')
-    ax2.grid(True, linestyle='--', alpha=0.7)
-    ax2.legend()
-    ax2.tick_params(axis='x', rotation=45)
-    
-    # Ajustement automatique des marges
-    plt.tight_layout()
-    
-    if save_path:
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        plt.savefig(save_path)
-        plt.close()
-    else:
-        plt.show()
-
 def main(combined_health_data):
     # Analyse des données
     print("Analyse de l'évolution du poids...")
@@ -315,11 +217,7 @@ def main(combined_health_data):
     plot_weight_evolution(weight_analysis, days=30, save_path='images/weight_evolution_month.png')
     analyze_macronutrient_distribution(combined_health_data, days=7, save_path='images/macronutrients_week.png')
     analyze_macronutrient_distribution(combined_health_data, days=30, save_path='images/macronutrients_month.png')
-    
-    # Ajout des nouveaux graphiques de composition corporelle
-    plot_body_composition(combined_health_data, days=7, save_path='images/body_composition_week.png')
-    plot_body_composition(combined_health_data, days=30, save_path='images/body_composition_month.png')
-    
+        
     # Send charts to Slack
     try:
         slack = SlackNotifier()
