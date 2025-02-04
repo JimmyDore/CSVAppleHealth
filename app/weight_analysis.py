@@ -218,8 +218,8 @@ def plot_daily_calories(analysis_df, days=30, save_path=None):
     # Calcul des calories totales dépensées (version conservative)
     df_sorted['total_calories_conservative'] = (df_sorted['active_energy'] / 2) + 1800
 
-    # Crée le graphique
-    plt.figure(figsize=(12, 6))
+    # Create figure with larger height to accommodate annotations
+    plt.figure(figsize=(14, 8))  # Increased height from 6 to 8
     
     # Add weekend highlighting
     date_range = pd.date_range(start=df_sorted['Date'].min(), end=df_sorted['Date'].max())
@@ -227,6 +227,22 @@ def plot_daily_calories(analysis_df, days=30, save_path=None):
         if date.weekday() >= 5:  # 5 = Saturday, 6 = Sunday
             plt.axvspan(date, date + pd.Timedelta(days=1), 
                        alpha=0.1, color='gray', label=None)
+    
+    # Calculate y-axis limits before plotting
+    max_calories = max(
+        df_sorted['dietary_energy'].max(),
+        df_sorted['total_calories_sensor'].max(),
+        df_sorted['total_calories_conservative'].max()
+    )
+    min_calories = min(
+        df_sorted['dietary_energy'].min(),
+        df_sorted['total_calories_sensor'].min(),
+        df_sorted['total_calories_conservative'].min()
+    )
+    y_range = max_calories - min_calories
+    
+    # Set y-axis limits with extra space for annotations
+    plt.ylim(min_calories - (y_range * 0.1), max_calories + (y_range * 0.3))
     
     # Trace les trois lignes
     plt.plot(df_sorted['Date'], df_sorted['dietary_energy'], 
@@ -236,23 +252,76 @@ def plot_daily_calories(analysis_df, days=30, save_path=None):
     plt.plot(df_sorted['Date'], df_sorted['total_calories_conservative'], 
              label='Calories dépensées (conservateur)', linestyle=':', color='orange')
     
+    # Add debug prints
+    print(f"Number of days with dietary data: {df_sorted['dietary_energy'].notna().sum()}")
+    
+    # Calculate deficits for annotation
+    df_sorted['deficit_sensor'] = df_sorted['dietary_energy'] - df_sorted['total_calories_sensor']
+    df_sorted['deficit_conservative'] = df_sorted['dietary_energy'] - df_sorted['total_calories_conservative']
+    
+    # Add deficit annotations for each day
+    annotation_count = 0
+    for i, (idx, row) in enumerate(df_sorted.iterrows()):
+        if pd.notna(row['dietary_energy']):  # Only annotate days with dietary data
+            # Format deficit strings with + sign for surplus
+            sensor_deficit = int(row['deficit_sensor']) if pd.notna(row['deficit_sensor']) else None
+            cons_deficit = int(row['deficit_conservative']) if pd.notna(row['deficit_conservative']) else None
+            
+            sensor_text = f"S: {'+' if sensor_deficit > 0 else ''}{sensor_deficit}" if sensor_deficit is not None else "S: N/A"
+            cons_text = f"C: {'+' if cons_deficit > 0 else ''}{cons_deficit}" if cons_deficit is not None else "C: N/A"
+            
+            # Position annotation above the highest line for that day
+            y_pos = max(
+                row['dietary_energy'],
+                row['total_calories_sensor'],
+                row['total_calories_conservative']
+            ) + (y_range * 0.15)
+            
+            # Debug print annotation details
+            print(f"\nAdding annotation for {row['Date'].date()}:")
+            print(f"Text: {sensor_text}\n{cons_text}")
+            print(f"Position: date={row['Date']}, y={y_pos}")
+            
+            # Add text annotation using the date directly instead of index
+            annotation = plt.annotate(
+                f"{sensor_text}\n{cons_text}",
+                xy=(row['Date'], y_pos),
+                xytext=(0, 5),
+                textcoords='offset points',
+                ha='center',
+                va='bottom',
+                fontsize=8,
+                bbox=dict(boxstyle='round,pad=0.3', fc='white', ec='gray', alpha=0.8)
+            )
+            annotation_count += 1
+    
+    print(f"\nTotal annotations added: {annotation_count}")
+    
+    # Add explanation to legend
+    plt.plot([], [], label='S: Déficit capteurs', linestyle='', marker='')
+    plt.plot([], [], label='C: Déficit conservateur', linestyle='', marker='')
+    
     # Personnalise le graphique
     plt.title(f'Bilan calorique quotidien (derniers {days} jours)')
     plt.xlabel('Date')
     plt.ylabel('Calories (kcal)')
     plt.grid(True, linestyle='--', alpha=0.7)
-    plt.legend()
+    plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
     
     # Rotation des dates pour une meilleure lisibilité
     plt.xticks(rotation=45)
     
-    # Ajuste automatiquement les marges
+    # Adjust layout with more space at the top and right for annotations
+    plt.gcf().set_size_inches(14, 8)  # Wider figure to accommodate legend
     plt.tight_layout()
     
     if save_path:
         # Create directory if it doesn't exist
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        plt.savefig(save_path)
+        
+        # Save with tight layout and high DPI
+        plt.savefig(save_path, bbox_inches='tight', dpi=300, facecolor='white')
+        print(f"Successfully saved figure to {save_path}")
         plt.close()
     else:
         plt.show()
