@@ -297,9 +297,19 @@ def plot_daily_calories(analysis_df, days=30, save_path=None):
     
     print(f"\nTotal annotations added: {annotation_count}")
     
-    # Add explanation to legend
+    # Calculate total deficits for the period
+    total_sensor_deficit = df_sorted['deficit_sensor'].sum()
+    total_conservative_deficit = df_sorted['deficit_conservative'].sum()
+    avg_sensor_deficit = df_sorted['deficit_sensor'].mean()
+    avg_conservative_deficit = df_sorted['deficit_conservative'].mean()
+    
+    # Add explanation to legend with totals
     plt.plot([], [], label='S: Déficit capteurs', linestyle='', marker='')
     plt.plot([], [], label='C: Déficit conservateur', linestyle='', marker='')
+    plt.plot([], [], label=f'Total S: {int(total_sensor_deficit):,} kcal ({int(avg_sensor_deficit):,} kcal/jour)', 
+             linestyle='', marker='')
+    plt.plot([], [], label=f'Total C: {int(total_conservative_deficit):,} kcal ({int(avg_conservative_deficit):,} kcal/jour)', 
+             linestyle='', marker='')
     
     # Personnalise le graphique
     plt.title(f'Bilan calorique quotidien (derniers {days} jours)')
