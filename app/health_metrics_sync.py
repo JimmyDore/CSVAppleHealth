@@ -83,7 +83,7 @@ def get_csv_files(service):
     
     # Filtre les fichiers des 3 derniers jours basé sur leurs noms
     today = datetime.now()
-    recent_files = []
+    recent_files = {}  # Use a dictionary to store the most recent file for each date
     
     for file in files:
         try:
@@ -95,12 +95,14 @@ def get_csv_files(service):
             days_diff = (today - file_date).days
             
             if 0 <= days_diff <= 3:  # Inclut aujourd'hui et les 3 derniers jours
-                recent_files.append(file)
+                # Keep only the most recent file for each date (files are already ordered by name desc)
+                if date_str not in recent_files:
+                    recent_files[date_str] = file
         except (ValueError, IndexError):
             # Ignore les fichiers qui ne correspondent pas au format attendu
             continue
     
-    return recent_files
+    return list(recent_files.values())
 
 def update_sheet(sheets_service, spreadsheet_id, csv_data_list):
     """Met à jour la feuille en ajoutant uniquement les nouvelles données."""
