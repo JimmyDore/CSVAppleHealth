@@ -97,42 +97,28 @@ class SlackNotifier:
             logger.error(f"Error joining channel: {e.response['error']}")
             raise
 
-    def send_weight_analysis(self, weekly_chart_path, monthly_chart_path, 
-                            macronutrients_week_path, macronutrients_month_path,
-                            body_composition_week_path, body_composition_month_path,
-                            channel):
+    def send_weight_analysis(self, 
+                            monthly_chart_path, 
+                            macronutrients_month_path,
+                            daily_calories_month_path, 
+                            channel
+                            ):
         """Send weight analysis charts to Slack."""
         try:
-            # Upload all charts
-            weekly_chart = self.client.files_upload_v2(
-                channel=channel,
-                file=weekly_chart_path,
-                title="Évolution du poids (7 jours)"
-            )
             monthly_chart = self.client.files_upload_v2(
                 channel=channel,
                 file=monthly_chart_path,
                 title="Évolution du poids (30 jours)"
-            )
-            macro_week = self.client.files_upload_v2(
-                channel=channel,
-                file=macronutrients_week_path,
-                title="Macronutriments (7 jours)"
             )
             macro_month = self.client.files_upload_v2(
                 channel=channel,
                 file=macronutrients_month_path,
                 title="Macronutriments (30 jours)"
             )
-            body_comp_week = self.client.files_upload_v2(
+            daily_calories = self.client.files_upload_v2(
                 channel=channel,
-                file=body_composition_week_path,
-                title="Composition corporelle (7 jours)"
-            )
-            body_comp_month = self.client.files_upload_v2(
-                channel=channel,
-                file=body_composition_month_path,
-                title="Composition corporelle (30 jours)"
+                file=daily_calories_month_path,
+                title="Bilan calorique quotidien (30 jours)"
             )
             
             # Send a message with all the charts

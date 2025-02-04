@@ -191,6 +191,72 @@ def analyze_macronutrient_distribution(df, days=30, save_path=None):
         plt.show()
     return plt
 
+def plot_daily_calories(analysis_df, days=30, save_path=None):
+    """Crée un graphique comparant les calories dépensées et ingérées par jour.
+    
+    Args:
+        analysis_df: DataFrame contenant les données d'analyse
+        days: Nombre de jours précédents à afficher
+        save_path: Chemin où sauvegarder l'image. Si None, affiche le graphique
+    """
+    # Convertit la colonne Date en datetime si ce n'est pas déjà fait
+    analysis_df['Date'] = pd.to_datetime(analysis_df['Date'])
+    
+    # Exclut le jour courant
+    current_date = pd.Timestamp.now().normalize()
+    df_filtered = analysis_df[analysis_df['Date'].dt.normalize() < current_date]
+
+    # Filter for the specified number of days
+    df_filtered = df_filtered[df_filtered['Date'] > (pd.Timestamp.now() - pd.Timedelta(days=days))]
+    
+    # Trie les données par date
+    df_sorted = df_filtered.sort_values('Date')
+
+    # Calcul des calories totales dépensées selon les capteurs
+    df_sorted['total_calories_sensor'] = df_sorted['active_energy'] + df_sorted['resting_energy']
+    
+    # Calcul des calories totales dépensées (version conservative)
+    df_sorted['total_calories_conservative'] = (df_sorted['active_energy'] / 2) + 1800
+
+    # Crée le graphique
+    plt.figure(figsize=(12, 6))
+    
+    # Add weekend highlighting
+    date_range = pd.date_range(start=df_sorted['Date'].min(), end=df_sorted['Date'].max())
+    for date in date_range:
+        if date.weekday() >= 5:  # 5 = Saturday, 6 = Sunday
+            plt.axvspan(date, date + pd.Timedelta(days=1), 
+                       alpha=0.1, color='gray', label=None)
+    
+    # Trace les trois lignes
+    plt.plot(df_sorted['Date'], df_sorted['dietary_energy'], 
+             label='Calories ingérées', marker='o', linewidth=2, linestyle='-', color='green')
+    plt.plot(df_sorted['Date'], df_sorted['total_calories_sensor'], 
+             label='Calories dépensées (capteurs)', linestyle='--', color='red')
+    plt.plot(df_sorted['Date'], df_sorted['total_calories_conservative'], 
+             label='Calories dépensées (conservateur)', linestyle=':', color='orange')
+    
+    # Personnalise le graphique
+    plt.title(f'Bilan calorique quotidien (derniers {days} jours)')
+    plt.xlabel('Date')
+    plt.ylabel('Calories (kcal)')
+    plt.grid(True, linestyle='--', alpha=0.7)
+    plt.legend()
+    
+    # Rotation des dates pour une meilleure lisibilité
+    plt.xticks(rotation=45)
+    
+    # Ajuste automatiquement les marges
+    plt.tight_layout()
+    
+    if save_path:
+        # Create directory if it doesn't exist
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        plt.savefig(save_path)
+        plt.close()
+    else:
+        plt.show()
+
 def main(combined_health_data):
     # Analyse des données
     print("Analyse de l'évolution du poids...")
@@ -213,10 +279,11 @@ def main(combined_health_data):
     print(weight_analysis[columns_to_display])
     
     # Generate and save all charts
-    plot_weight_evolution(weight_analysis, days=7, save_path='images/weight_evolution_week.png')
+    # plot_weight_evolution(weight_analysis, days=7, save_path='images/weight_evolution_week.png')
     plot_weight_evolution(weight_analysis, days=30, save_path='images/weight_evolution_month.png')
-    analyze_macronutrient_distribution(combined_health_data, days=7, save_path='images/macronutrients_week.png')
+    # analyze_macronutrient_distribution(combined_health_data, days=7, save_path='images/macronutrients_week.png')
     analyze_macronutrient_distribution(combined_health_data, days=30, save_path='images/macronutrients_month.png')
+    plot_daily_calories(weight_analysis, days=30, save_path='images/daily_calories_month.png')
         
     # Send charts to Slack
     try:
@@ -227,12 +294,9 @@ def main(combined_health_data):
             return
             
         slack.send_weight_analysis(
-            weekly_chart_path='images/weight_evolution_week.png',
             monthly_chart_path='images/weight_evolution_month.png',
-            macronutrients_week_path='images/macronutrients_week.png',
             macronutrients_month_path='images/macronutrients_month.png',
-            body_composition_week_path='images/body_composition_week.png',
-            body_composition_month_path='images/body_composition_month.png',
+            daily_calories_month_path='images/daily_calories_month.png',
             channel=channel_id
         )
     except Exception as e:
