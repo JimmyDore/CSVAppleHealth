@@ -105,6 +105,12 @@ class SlackNotifier:
                             ):
         """Send weight analysis charts to Slack."""
         try:
+            # Send a message with all the charts
+            self.client.chat_postMessage(
+                channel=channel,
+                text="📊 *Mise à jour des analyses de santé*\n\n• 📈 Évolution du poids sur 30 jours\n• 🥑 Distribution des macronutriments\n• 🔥 Bilan calorique quotidien"
+            )
+
             monthly_chart = self.client.files_upload_v2(
                 channel=channel,
                 file=monthly_chart_path,
@@ -119,14 +125,7 @@ class SlackNotifier:
                 channel=channel,
                 file=daily_calories_month_path,
                 title="Bilan calorique quotidien (30 jours)"
-            )
-            
-            # Send a message with all the charts
-            self.client.chat_postMessage(
-                channel=channel,
-                text="Analyse du poids et de la composition corporelle mise à jour"
-            )
-            
+            )            
         except Exception as e:
             print(f"Error sending charts to Slack: {e}")
 

@@ -8,6 +8,9 @@ import pickle
 import matplotlib.pyplot as plt
 from datetime import datetime
 
+# Analysis sheet: https://docs.google.com/spreadsheets/d/1cNtmpindZrsDM98fdglMkMi5We_eRY9pyewOnfEm5gI/edit?gid=2043446704#gid=2043446704
+# Apple Health folder : https://drive.google.com/drive/u/0/folders/1FBtVsPRTMmVLt1LqKk_k8EGM6ql8hfpf 
+
 SCOPES = [
     'https://www.googleapis.com/auth/spreadsheets',
     'https://www.googleapis.com/auth/drive.readonly'
@@ -56,7 +59,7 @@ def get_csv_files(service):
     # Trouve l'ID du sous-dossier 'Apple Health'
     subfolder_results = service.files().list(
         q=f"'{health_export_id}' in parents and " +
-          "name='Apple Health 2' and " +
+          "name='Apple Health 4' and " +
           "mimeType='application/vnd.google-apps.folder'",
         spaces='drive',
         fields='files(id)'

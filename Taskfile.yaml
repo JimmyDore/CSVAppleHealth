@@ -40,7 +40,7 @@ tasks:
     cmds:
       - |
         ssh {{.REMOTE_HOST}} "crontab -l > mycron || touch mycron && \
-        echo '0 8 * * * {{.REMOTE_DIR}}/run-health-tracker.sh > {{.REMOTE_DIR}}/cron.log 2>&1' >> mycron && \
+        echo '0 7 * * * {{.REMOTE_DIR}}/run-health-tracker.sh > {{.REMOTE_DIR}}/cron.log 2>&1' >> mycron && \
         crontab mycron && \
         rm mycron"
 
