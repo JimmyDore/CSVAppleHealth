@@ -13,6 +13,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy the rest of the application
 COPY app/ ./app/
 
-# Credentials will be mounted as volumes
+# Expose port for FastAPI
+EXPOSE 8000
 
+# Credentials will be mounted as volumes
+# Default to analysis mode, can be overridden with command
 CMD ["python", "app/main.py"]

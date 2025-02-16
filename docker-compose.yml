@@ -1,9 +1,23 @@
 version: '3.3'
 
 services:
-  apple-health-tracker:
+  health-api:
     build: .
-    container_name: apple-health-tracker
+    container_name: health-api
+    ports:
+      - "8783:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./app:/app/app
+      - ./credentials.json:/app/credentials.json
+      - ./token.pickle:/app/token.pickle
+    command: python app/main.py api
+    restart: unless-stopped
+
+  health-analysis:
+    build: .
+    container_name: health-analysis
     env_file:
       - .env
     volumes:
