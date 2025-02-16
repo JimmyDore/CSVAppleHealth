@@ -1,72 +1,42 @@
 version: '3'
 
 vars:
-  VENV_PATH: venv
-  PYTHON_PATH: '{{.VENV_PATH}}/bin/python'
-  TASK_DIR: /Users/jimmydore/Projets/CSVAppleHealth
-  REMOTE_HOST: vpsjim
-  REMOTE_DIR: ~/apple-health-tracker
+  BACKEND_DIR: backend
+  PROD_HOST: vpsjim
+  CONTAINER_NAME: applehealth_analytics_api_1
 
 tasks:
-  run:
-    desc: Run the main application with environment variables
-    cmds:
-      - dotenv run {{.PYTHON_PATH}} app/main.py
-      
-  deploy:
-    desc: Deploy the application to the VPS
-    cmds:
-      # Create remote directory if it doesn't exist
-      - ssh {{.REMOTE_HOST}} "mkdir -p {{.REMOTE_DIR}}"
-      # Sync files excluding unnecessary files
-      - rsync -av --exclude 'venv' --exclude '.git' --exclude '__pycache__' --exclude '*.pyc' ./ {{.REMOTE_HOST}}:{{.REMOTE_DIR}}/
-      # Make the run script executable
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && chmod +x run-health-tracker.sh"
-      # Build the container
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker compose build"
 
-  logs:
-    desc: View container logs
+  serve:
+    desc: Lance le serveur de développement backend
+    dir: '{{.BACKEND_DIR}}'
     cmds:
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker compose logs -f"
+      - ../.venv/bin/uvicorn app.main:app --reload --port 8000 # --env-file .env.local
 
-  stop:
-    desc: Stop the container
+  # Alternative task with uv
+  serve-uv:
+    desc: Start the API server locally using uv
     cmds:
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && docker compose down"
-
-  setup-cron:
-    desc: Set up cron job to run container at specific times
-    cmds:
-      - |
-        ssh {{.REMOTE_HOST}} "crontab -l > mycron || touch mycron && \
-        echo '0 7 * * * {{.REMOTE_DIR}}/run-health-tracker.sh > {{.REMOTE_DIR}}/cron.log 2>&1' >> mycron && \
-        crontab mycron && \
-        rm mycron"
-
-  check-logs:
-    desc: Check the cron job logs
-    cmds:
-      - ssh {{.REMOTE_HOST}} "cd {{.REMOTE_DIR}} && tail -f cron.log"
-
-  remove-cron:
-    desc: Remove the cron job
-    cmds:
-      - ssh {{.REMOTE_HOST}} "crontab -l | grep -v '{{.REMOTE_DIR}}' | crontab -"
-
-  api:
-    desc: Run the API locally
-    cmds:
-      - dotenv run {{.PYTHON_PATH}} app/main.py api
+      - uv pip install -r requirements.txt
+      - uvicorn app.main:app --reload --port 8000 --host 0.0.0.0
 
   tunnel:
     desc: Create HTTPS tunnel with ngrok
     cmds:
       - ngrok http http://0.0.0.0:8000
 
-  api-dev:
-    desc: Run API and ngrok in parallel (requires tmux)
+
+  logs:prod:
+    desc: View production logs
     cmds:
-      - tmux new-session -d -s health-api '{{.TASK_DIR}}/{{.VENV_PATH}}/bin/task api'
-      - tmux split-window -h -t health-api '{{.TASK_DIR}}/{{.VENV_PATH}}/bin/task tunnel'
-      - tmux attach-session -t health-api
+      - ssh {{.PROD_HOST}} "docker logs {{.CONTAINER_NAME}}"
+
+  logs:prod:follow:
+    desc: View production logs and follow output
+    cmds:
+      - ssh {{.PROD_HOST}} "docker logs --follow {{.CONTAINER_NAME}}"
+
+  docker:ps:
+    desc: Check docker containers status on production
+    cmds:
+      - ssh {{.PROD_HOST}} "docker ps -a"

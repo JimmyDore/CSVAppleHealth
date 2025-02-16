@@ -6,3 +6,4 @@ images/
 .env
 
 *.pyc
+.venv/

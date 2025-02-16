@@ -1,0 +1,104 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Create deployment directory on VPS
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            mkdir -p ~/applehealth_analytics
+
+      - name: Copy project files
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "backend/Dockerfile,backend/docker-compose.prod.yml,backend/requirements.txt,backend/app/**,backend/pyproject.toml,backend/Taskfile.yaml"
+          target: "~/applehealth_analytics"
+          strip_components: 1
+
+      - name: Create .env.prod file
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd ~/applehealth_analytics
+            cat > .env.prod << EOL
+            ENVIRONMENT=prod
+            EOL
+
+      - name: Deploy to VPS
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd ~/applehealth_analytics
+            docker-compose -f docker-compose.prod.yml down
+            echo "=== Checking if .env.prod exists ==="
+            ls -la .env.prod
+            docker-compose -f docker-compose.prod.yml up -d --build
+            docker system prune -f
+            # # FIXME : Don't know why, it remains blocked at old migration, we'll see later when needed
+            # # Run migrations after deployment
+            # sleep 10  # Wait for container to be ready
+            # docker exec applehealth-analytics_api_1 alembic upgrade head
+
+      # - name: Setup database backup
+      #   uses: appleboy/ssh-action@master
+      #   with:
+      #     host: ${{ secrets.VPS_HOST }}
+      #     username: ${{ secrets.VPS_USERNAME }}
+      #     key: ${{ secrets.VPS_SSH_KEY }}
+      #     script: |
+      #       # Create backup directory and script
+      #       mkdir -p ~/backups
+      #       cat > ~/backup_db.sh << 'EOL'
+      #       #!/bin/bash
+      #       TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+      #       BACKUP_DIR="$HOME/backups"
+      #       DB_PATH="$HOME/shopifyscraper/data/sql_app.db"
+      #       LOG_FILE="$BACKUP_DIR/backup.log"
+
+      #       # Create backup directory if it doesn't exist
+      #       mkdir -p "$BACKUP_DIR"
+
+      #       # Log start
+      #       echo "[$TIMESTAMP] Starting backup..." >> "$LOG_FILE"
+
+      #       # Create backup
+      #       if sqlite3 "$DB_PATH" ".backup '$BACKUP_DIR/sql_app_$TIMESTAMP.db'"; then
+      #           echo "[$TIMESTAMP] Backup successful" >> "$LOG_FILE"
+      #           # Compress backup
+      #           gzip "$BACKUP_DIR/sql_app_$TIMESTAMP.db"
+      #           # Keep only last 7 days of backups
+      #           find "$BACKUP_DIR" -name "sql_app_*.db.gz" -mtime +7 -delete
+      #       else
+      #           echo "[$TIMESTAMP] Backup failed" >> "$LOG_FILE"
+      #       fi
+      #       EOL
+
+      #       # Make script executable
+      #       chmod +x ~/backup_db.sh
+            
+      #       # Setup daily cron job at midnight if it doesn't exist
+      #       (crontab -l 2>/dev/null | grep -v "backup_db.sh"; echo "0 0 * * * $HOME/backup_db.sh") | crontab -
+            
+      #       # Verify cron job was added
+      #       echo "=== Current crontab ==="
+      #       crontab -l
