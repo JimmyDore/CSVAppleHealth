@@ -36,3 +36,9 @@ tasks:
     dir: '{{.BACKEND_DIR}}'
     cmds:
       - ../.venv/bin/pytest
+
+  test:specific:
+    desc: Run a specific test with an optional pattern
+    dir: '{{.BACKEND_DIR}}'
+    cmds:
+      - ../.venv/bin/pytest -v -s -k "{{.CLI_ARGS}}"

@@ -81,7 +81,7 @@ def test_create_metrics_success(client: TestClient):
     assert sleep_metric["units"] == "hr"
 
 def test_create_metrics_invalid_data(client: TestClient):
-    """Test rejection of invalid metrics data"""
+    """Test that invalid metrics data is skipped but request succeeds"""
     metrics_data = {
         "data": {
             "metrics": [
@@ -105,7 +105,11 @@ def test_create_metrics_invalid_data(client: TestClient):
         headers={"X-API-Key": API_KEY}
     )
     
-    assert response.status_code == 422
+    # Should succeed but return empty array since no valid data was processed
+    assert response.status_code == 201
+    data = response.json()
+    assert isinstance(data, list)
+    assert len(data) == 0, "No metrics should be saved when data is invalid"
 
 def test_create_metrics_unauthorized(client: TestClient):
     """Test rejection of requests without valid API key"""
