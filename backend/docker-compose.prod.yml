@@ -12,7 +12,7 @@ services:
     ports:
       - "8003:8000"
     volumes:
-      # - ./data:/app/data
+      - ./data:/app/data
       - ./.env.prod:/app/.env.prod
     user: "${UID}:${GID}"
     networks:

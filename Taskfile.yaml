@@ -31,12 +31,14 @@ tasks:
     cmds:
       - ssh {{.PROD_HOST}} "docker logs {{.CONTAINER_NAME}}"
 
-  logs:prod:follow:
-    desc: View production logs and follow output
+  test:
+    desc: Lance les tests backend
+    dir: '{{.BACKEND_DIR}}'
     cmds:
-      - ssh {{.PROD_HOST}} "docker logs --follow {{.CONTAINER_NAME}}"
+      - ../.venv/bin/pytest
 
-  docker:ps:
-    desc: Check docker containers status on production
+  test:specific:
+    desc: Run a specific test with an optional pattern
+    dir: '{{.BACKEND_DIR}}'
     cmds:
-      - ssh {{.PROD_HOST}} "docker ps -a"
+      - ../.venv/bin/pytest -v -s -k "{{.CLI_ARGS}}"
