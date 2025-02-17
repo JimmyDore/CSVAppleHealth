@@ -52,47 +52,49 @@ def create_metrics(
             except (ValueError, TypeError):
                 continue
 
-            # Déterminer la quantité en fonction du type de donnée
+            # Determine quantity based on data type
             if isinstance(point, SimpleMetricDataPoint):
                 quantity = point.qty
             elif isinstance(point, HeartRateDataPoint):
-                quantity = float(point.Avg)  # Utiliser la moyenne pour le rythme cardiaque
+                quantity = float(point.Avg)
             elif isinstance(point, SleepDataPoint):
-                quantity = float(point.inBed)  # Utiliser le temps total au lit pour le sommeil
+                quantity = float(point.inBed)
             else:
                 continue
                 
-            existing_metric = db.query(HealthMetric).filter(
-                HealthMetric.user_id == FIXED_USER_ID,
-                HealthMetric.date == date_obj.date(),
-                HealthMetric.metric == metric_name
-            ).first()
-            
-            if existing_metric:
-                existing_metric.quantity = quantity
-                existing_metric.units = units
-                existing_metric.source = point.source
-                db_metrics.append(existing_metric)
-            else:
-                new_metric = HealthMetric(
-                    user_id=FIXED_USER_ID,
-                    metric=metric_name,
-                    quantity=quantity,
-                    units=units,
-                    date=date_obj.date(),
-                    source=point.source
-                )
-                db.add(new_metric)
-                db_metrics.append(new_metric)
-    
-    try:
-        db.commit()
-        for metric in db_metrics:
-            db.refresh(metric)
-        return db_metrics
-    except IntegrityError as e:
-        db.rollback()
-        raise HTTPException(
-            status_code=400,
-            detail="Error creating metrics: Integrity constraint violation"
-        ) 
+            try:
+                existing_metric = db.query(HealthMetric).filter(
+                    HealthMetric.user_id == FIXED_USER_ID,
+                    HealthMetric.date == date_obj.date(),
+                    HealthMetric.metric == metric_name
+                ).first()
+                
+                if existing_metric:
+                    existing_metric.quantity = quantity
+                    existing_metric.units = units
+                    existing_metric.source = point.source
+                    db_metrics.append(existing_metric)
+                else:
+                    new_metric = HealthMetric(
+                        user_id=FIXED_USER_ID,
+                        metric=metric_name,
+                        quantity=quantity,
+                        units=units,
+                        date=date_obj.date(),
+                        source=point.source
+                    )
+                    db.add(new_metric)
+                    db_metrics.append(new_metric)
+                
+                # Commit after each metric to avoid bulk insert issues
+                db.commit()
+                
+            except IntegrityError:
+                db.rollback()
+                # Skip duplicates silently
+                continue
+
+    # Refresh all metrics to get their complete data
+    for metric in db_metrics:
+        db.refresh(metric)
+    return db_metrics

@@ -24,7 +24,8 @@ def init_scheduler():
         logger.info("Adding daily report job")
         scheduler.add_job(
             async_generate_daily_report,  # Use the async wrapper
-            CronTrigger(hour=7, minute=0),
+            # CronTrigger(hour=7, minute=0),
+            CronTrigger(hour="*", minute="*"),
             id="daily_report", 
             replace_existing=True,
             misfire_grace_time=None,  # Allow misfired jobs to run immediately
