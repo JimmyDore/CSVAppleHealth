@@ -4,6 +4,7 @@ vars:
   BACKEND_DIR: backend
   PROD_HOST: vpsjim
   CONTAINER_NAME: applehealth_analytics_api_1
+  PROD_DB_PATH: ~/applehealth_analytics/data/sql_app.db
 
 tasks:
 
@@ -42,3 +43,21 @@ tasks:
     dir: '{{.BACKEND_DIR}}'
     cmds:
       - ../.venv/bin/pytest -v -s -k "{{.CLI_ARGS}}"
+
+  db:download:
+    desc: Download the production database
+    cmds:
+      - mkdir -p {{.BACKEND_DIR}}/data
+      - scp {{.PROD_HOST}}:{{.PROD_DB_PATH}} {{.BACKEND_DIR}}/data/prod_db.db
+      - echo "Production database downloaded to {{.BACKEND_DIR}}/data/prod_db.db"
+
+  db:view:
+    desc: Open the downloaded production database in VS Code
+    cmds:
+      - cursor {{.BACKEND_DIR}}/data/prod_db.db
+
+  db:manage:
+    desc: Download and view the production database
+    cmds:
+      - task: db:download
+      - task: db:view
