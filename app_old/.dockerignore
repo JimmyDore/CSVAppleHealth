@@ -1,9 +1,0 @@
-venv/
-.git/
-__pycache__/
-*.pyc
-.env.example
-README.md
-# Make sure credential files are not ignored
-# credentials.json
-# token.pickle 

@@ -70,7 +70,7 @@ jobs:
           script: |
             # Create backup directory and script
             mkdir -p ~/backups
-            cat > ~/backup_db.sh << 'EOL'
+            cat > ~/apple_health_analytics_backup_db.sh << 'EOL'
             #!/bin/bash
             TIMESTAMP=$(date +%Y%m%d_%H%M%S)
             BACKUP_DIR="$HOME/backups"
@@ -96,10 +96,10 @@ jobs:
             EOL
 
             # Make script executable
-            chmod +x ~/backup_db.sh
+            chmod +x ~/apple_health_analytics_backup_db.sh
             
             # Setup daily cron job at midnight if it doesn't exist
-            (crontab -l 2>/dev/null | grep -v "backup_db.sh"; echo "0 0 * * * $HOME/backup_db.sh") | crontab -
+            (crontab -l 2>/dev/null | grep -v "apple_health_analytics_backup_db.sh"; echo "0 0 * * * $HOME/apple_health_analytics_backup_db.sh") | crontab -
             
             # Verify cron job was added
             echo "=== Current crontab ==="
