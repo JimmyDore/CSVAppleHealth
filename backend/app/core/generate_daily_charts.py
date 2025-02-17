@@ -1,0 +1,453 @@
+import matplotlib
+matplotlib.use('Agg')  # Add this at the top of the file, before importing pyplot
+import pandas as pd
+import matplotlib.pyplot as plt
+import os
+from datetime import datetime, timedelta
+from sqlalchemy import select
+from app.db.models import HealthMetric
+from app.db.session import get_db
+from app.core.config import settings
+from app.core.slack import SlackNotifier
+from uuid import UUID
+
+def fetch_health_data(db, user_id, days=30):
+    """Fetch health data from database for the specified user and time period."""
+    end_date = datetime.now().date() - timedelta(days=1)
+    start_date = end_date - timedelta(days=days)
+    
+    # Define metrics we need
+    metrics = [
+        'weight_body_mass',
+        'active_energy',
+        'dietary_energy',
+        'basal_energy_burned',  # equivalent to resting energy
+        'protein',
+        'carbohydrates',
+        'total_fat'
+    ]
+    
+    # Query data
+    stmt = select(HealthMetric).where(
+        HealthMetric.user_id == user_id,
+        HealthMetric.date >= start_date,
+        HealthMetric.date <= end_date,
+        HealthMetric.metric.in_(metrics)
+    )
+    
+    results = db.execute(stmt).scalars().all()
+    
+    # Convert to DataFrame
+    data = []
+    for record in results:
+        data.append({
+            'Date': record.date,
+            'metric': record.metric,
+            'value': record.quantity,
+            'units': record.units
+        })
+    
+    df = pd.DataFrame(data)
+    
+    # Pivot the data to get metrics as columns
+    pivoted_df = df.pivot(
+        index='Date',
+        columns='metric',
+        values='value'
+    ).reset_index()
+    
+    # Rename columns to match the old format
+    column_mapping = {
+        'weight_body_mass': 'Weight/Body Mass (kg)',
+        'active_energy': 'Active Energy (kcal)',
+        'dietary_energy': 'Dietary Energy (kcal)',
+        'basal_energy_burned': 'Resting Energy (kcal)',
+        'protein': 'Protein (g)',
+        'carbohydrates': 'Carbohydrates (g)',
+        'total_fat': 'Total Fat (g)'
+    }
+    pivoted_df.rename(columns=column_mapping, inplace=True)
+    
+    return pivoted_df
+
+def analyze_weight_evolution(health_data):
+    """Analyse l'évolution du poids et calcule les déficits caloriques."""
+    # Copie du DataFrame pour éviter de modifier l'original
+    analysis_df = health_data.copy()
+    
+    # Crée des colonnes temporaires avec les nouveaux noms
+    analysis_df['active_energy'] = pd.to_numeric(analysis_df['Active Energy (kcal)'], errors='coerce')
+    analysis_df['dietary_energy'] = pd.to_numeric(analysis_df['Dietary Energy (kcal)'], errors='coerce')
+    analysis_df['resting_energy'] = pd.to_numeric(analysis_df['Resting Energy (kcal)'], errors='coerce')
+    analysis_df['weight'] = pd.to_numeric(analysis_df['Weight/Body Mass (kg)'], errors='coerce')
+
+
+    # Initialise les colonnes de déficit calorique avec NaN
+    analysis_df['calory_deficit_sensor'] = pd.NA
+    analysis_df['calory_deficit_conservative'] = pd.NA
+    
+    # Calcule les déficits caloriques uniquement pour les jours avec des données de nutrition
+    mask = analysis_df['dietary_energy'].notna()
+    
+    # Calcul du déficit calorique basé sur les capteurs
+    analysis_df.loc[mask, 'calory_deficit_sensor'] = (
+        analysis_df.loc[mask, 'dietary_energy'] 
+        - analysis_df.loc[mask, 'active_energy'] 
+        - analysis_df.loc[mask, 'resting_energy']
+    )
+    
+    # Calcul du déficit calorique moins optimiste
+    analysis_df.loc[mask, 'calory_deficit_conservative'] = (
+        analysis_df.loc[mask, 'dietary_energy'] 
+        - (analysis_df.loc[mask, 'active_energy'] / 2)  # Division par 2 pour être moins optimiste
+        - 1800  # Resting energy fixé à 1800
+    )
+    
+    # Calcul de la variation de poids théorique (1kg = 7700kcal)
+    # Un déficit calorique positif = gain de poids
+    # Un déficit calorique négatif = perte de poids
+    KCAL_PER_KG = 7700
+    
+    # Variation de poids basée sur les capteurs
+    analysis_df['weight_change_sensor'] = analysis_df['calory_deficit_sensor'] / KCAL_PER_KG
+    
+    # Variation de poids moins optimiste
+    analysis_df['weight_change_conservative'] = analysis_df['calory_deficit_conservative'] / KCAL_PER_KG
+    
+    return analysis_df
+
+def plot_weight_evolution(analysis_df, days=30, save_path=None):
+    """Same implementation as in weight_analysis.py"""
+    """Crée un graphique comparant l'évolution réelle et théorique du poids.
+    
+    Args:
+        analysis_df: DataFrame contenant les données d'analyse
+        days: Nombre de jours précédents à afficher
+        save_path: Chemin où sauvegarder l'image. Si None, affiche le graphique
+    """
+    # Convertit la colonne Date en datetime si ce n'est pas déjà fait
+    analysis_df['Date'] = pd.to_datetime(analysis_df['Date'])
+
+    # Trie les données par date
+    df_sorted = analysis_df.sort_values('Date')
+
+    # Calcule les poids théoriques cumulés à partir de 82kg
+    # Get the oldest weight in the data as starting point
+    START_WEIGHT = analysis_df.loc[analysis_df['weight'].notna(), 'weight'].iloc[0]
+    df_sorted['theoretical_weight_sensor'] = START_WEIGHT + df_sorted['weight_change_sensor'].cumsum()
+    df_sorted['theoretical_weight_conservative'] = START_WEIGHT + df_sorted['weight_change_conservative'].cumsum()
+
+    # Crée le graphique
+    plt.figure(figsize=(12, 6))
+    
+    # Add weekend highlighting without legend entry
+    date_range = pd.date_range(start=df_sorted['Date'].min(), end=df_sorted['Date'].max())
+    for date in date_range:
+        if date.weekday() >= 5:  # 5 = Saturday, 6 = Sunday
+            plt.axvspan(date, date + pd.Timedelta(days=1), 
+                       alpha=0.1, color='gray', label=None)
+    
+    # Trace les trois lignes
+    weight_data = df_sorted[df_sorted['weight'].notna()]
+    plt.plot(weight_data['Date'], weight_data['weight'], 
+             label='Poids réel', marker='o', linewidth=2, linestyle='-')
+    plt.plot(df_sorted['Date'], df_sorted['theoretical_weight_sensor'], 
+             label='Poids théorique (capteurs)', linestyle='--')
+    plt.plot(df_sorted['Date'], df_sorted['theoretical_weight_conservative'], 
+             label='Poids théorique (conservateur)', linestyle=':')
+    
+    # Personnalise le graphique
+    plt.title(f'Évolution du poids : réel vs théorique (derniers {days} jours)')
+    plt.xlabel('Date')
+    plt.ylabel('Poids (kg)')
+    plt.grid(True, linestyle='--', alpha=0.7)
+    plt.legend()
+    
+    # Rotation des dates pour une meilleure lisibilité
+    plt.xticks(rotation=45)
+    
+    # Ajuste automatiquement les marges
+    plt.tight_layout()
+    
+    if save_path:
+        # Create directory if it doesn't exist
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        plt.savefig(save_path)
+        plt.close()
+    else:
+        plt.show()
+
+
+def analyze_macronutrient_distribution(df, days=30, save_path=None):
+    """
+    Analyse la répartition des macronutriments et compare avec les valeurs cibles
+    
+    Args:
+        df: DataFrame contenant les données
+        days: Nombre de jours à afficher
+        save_path: Chemin où sauvegarder l'image. Si None, affiche le graphique
+    """
+    # S'assurer que la Date est en datetime et définir comme index
+    df = df.copy()
+    df['Date'] = pd.to_datetime(df['Date'])
+    
+    # Exclut le jour courant
+    current_date = pd.Timestamp.now().normalize()
+    df = df[df['Date'].dt.normalize() < current_date]
+    
+    df.set_index('Date', inplace=True)
+    df = df.sort_index()
+    
+    # Filtrer les derniers jours
+    cutoff_date = current_date - pd.Timedelta(days=days)
+    df = df[df.index > cutoff_date]
+    
+    # Convertir les colonnes en numérique
+    df['Protein (g)'] = pd.to_numeric(df['Protein (g)'], errors='coerce')
+    df['Carbohydrates (g)'] = pd.to_numeric(df['Carbohydrates (g)'], errors='coerce')
+    df['Total Fat (g)'] = pd.to_numeric(df['Total Fat (g)'], errors='coerce')
+    
+    # Calculer les calories de chaque macronutriment
+    # 1g de protéines = 4 kcal, 1g de glucides = 4 kcal, 1g de lipides = 9 kcal
+    df['Calories_Proteines'] = df['Protein (g)'] * 4
+    df['Calories_Glucides'] = df['Carbohydrates (g)'] * 4
+    df['Calories_Lipides'] = df['Total Fat (g)'] * 9
+    
+    # Calculer le total des calories
+    df['Total_Calories'] = df['Calories_Proteines'] + df['Calories_Glucides'] + df['Calories_Lipides']
+    
+    # Calculer les pourcentages réels
+    df['Pct_Proteines'] = (df['Calories_Proteines'] / df['Total_Calories']) * 100
+    df['Pct_Glucides'] = (df['Calories_Glucides'] / df['Total_Calories']) * 100
+    df['Pct_Lipides'] = (df['Calories_Lipides'] / df['Total_Calories']) * 100
+    
+    # Créer le graphique
+    plt.figure(figsize=(12, 6))
+    
+    # Tracer les lignes des valeurs cibles
+    plt.axhline(y=50, color='g', linestyle='--', alpha=0.5, label='Objectif Glucides (50%)')
+    plt.axhline(y=20, color='r', linestyle='--', alpha=0.5, label='Objectif Protéines (20%)')
+    plt.axhline(y=30, color='b', linestyle='--', alpha=0.5, label='Objectif Lipides (30%)')
+    
+    # Tracer les valeurs réelles
+    plt.plot(df.index, df['Pct_Glucides'], color='g', label='Glucides')
+    plt.plot(df.index, df['Pct_Proteines'], color='r', label='Protéines')
+    plt.plot(df.index, df['Pct_Lipides'], color='b', label='Lipides')
+    
+    plt.title(f'Répartition des macronutriments (derniers {days} jours)')
+    plt.xlabel('Date')
+    plt.ylabel('Pourcentage des calories totales')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    
+    # Rotation des dates pour une meilleure lisibilité
+    plt.xticks(rotation=45)
+    
+    plt.tight_layout()
+    
+    if save_path:
+        # Create directory if it doesn't exist
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        plt.savefig(save_path)
+        plt.close()
+    else:
+        plt.show()
+    return plt
+
+def plot_daily_calories(analysis_df, days=30, save_path=None):
+    """Crée un graphique comparant les calories dépensées et ingérées par jour.
+    
+    Args:
+        analysis_df: DataFrame contenant les données d'analyse
+        days: Nombre de jours précédents à afficher
+        save_path: Chemin où sauvegarder l'image. Si None, affiche le graphique
+    """
+    # Convertit la colonne Date en datetime si ce n'est pas déjà fait
+    analysis_df['Date'] = pd.to_datetime(analysis_df['Date'])
+    
+    # Exclut le jour courant
+    current_date = pd.Timestamp.now().normalize()
+    df_filtered = analysis_df[analysis_df['Date'].dt.normalize() < current_date]
+
+    # Filter for the specified number of days
+    df_filtered = df_filtered[df_filtered['Date'] > (pd.Timestamp.now() - pd.Timedelta(days=days))]
+    
+    # Trie les données par date
+    df_sorted = df_filtered.sort_values('Date')
+
+    # Calcul des calories totales dépensées selon les capteurs
+    df_sorted['total_calories_sensor'] = df_sorted['active_energy'] + df_sorted['resting_energy']
+    
+    # Calcul des calories totales dépensées (version conservative)
+    df_sorted['total_calories_conservative'] = (df_sorted['active_energy'] / 2) + 1800
+
+    # Create figure with larger height to accommodate annotations
+    plt.figure(figsize=(14, 8))  # Increased height from 6 to 8
+    
+    # Add weekend highlighting
+    date_range = pd.date_range(start=df_sorted['Date'].min(), end=df_sorted['Date'].max())
+    for date in date_range:
+        if date.weekday() >= 5:  # 5 = Saturday, 6 = Sunday
+            plt.axvspan(date, date + pd.Timedelta(days=1), 
+                       alpha=0.1, color='gray', label=None)
+    
+    # Calculate y-axis limits before plotting
+    max_calories = max(
+        df_sorted['dietary_energy'].max(),
+        df_sorted['total_calories_sensor'].max(),
+        df_sorted['total_calories_conservative'].max()
+    )
+    min_calories = min(
+        df_sorted['dietary_energy'].min(),
+        df_sorted['total_calories_sensor'].min(),
+        df_sorted['total_calories_conservative'].min()
+    )
+    y_range = max_calories - min_calories
+    
+    # Set y-axis limits with extra space for annotations
+    plt.ylim(min_calories - (y_range * 0.1), max_calories + (y_range * 0.3))
+    
+    # Trace les trois lignes
+    plt.plot(df_sorted['Date'], df_sorted['dietary_energy'], 
+             label='Calories ingérées', marker='o', linewidth=2, linestyle='-', color='green')
+    plt.plot(df_sorted['Date'], df_sorted['total_calories_sensor'], 
+             label='Calories dépensées (capteurs)', linestyle='--', color='red')
+    plt.plot(df_sorted['Date'], df_sorted['total_calories_conservative'], 
+             label='Calories dépensées (conservateur)', linestyle=':', color='orange')
+    
+    # Add debug prints
+    print(f"Number of days with dietary data: {df_sorted['dietary_energy'].notna().sum()}")
+    
+    # Calculate deficits for annotation
+    df_sorted['deficit_sensor'] = df_sorted['dietary_energy'] - df_sorted['total_calories_sensor']
+    df_sorted['deficit_conservative'] = df_sorted['dietary_energy'] - df_sorted['total_calories_conservative']
+    
+    # Add deficit annotations for each day
+    annotation_count = 0
+    for i, (idx, row) in enumerate(df_sorted.iterrows()):
+        if pd.notna(row['dietary_energy']):  # Only annotate days with dietary data
+            # Format deficit strings with + sign for surplus
+            sensor_deficit = int(row['deficit_sensor']) if pd.notna(row['deficit_sensor']) else None
+            cons_deficit = int(row['deficit_conservative']) if pd.notna(row['deficit_conservative']) else None
+            
+            sensor_text = f"S: {'+' if sensor_deficit > 0 else ''}{sensor_deficit}" if sensor_deficit is not None else "S: N/A"
+            cons_text = f"C: {'+' if cons_deficit > 0 else ''}{cons_deficit}" if cons_deficit is not None else "C: N/A"
+            
+            # Position annotation above the highest line for that day
+            y_pos = max(
+                row['dietary_energy'],
+                row['total_calories_sensor'],
+                row['total_calories_conservative']
+            ) + (y_range * 0.15)
+            
+            # Debug print annotation details
+            print(f"\nAdding annotation for {row['Date'].date()}:")
+            print(f"Text: {sensor_text}\n{cons_text}")
+            print(f"Position: date={row['Date']}, y={y_pos}")
+            
+            # Add text annotation using the date directly instead of index
+            annotation = plt.annotate(
+                f"{sensor_text}\n{cons_text}",
+                xy=(row['Date'], y_pos),
+                xytext=(0, 5),
+                textcoords='offset points',
+                ha='center',
+                va='bottom',
+                fontsize=8,
+                bbox=dict(boxstyle='round,pad=0.3', fc='white', ec='gray', alpha=0.8)
+            )
+            annotation_count += 1
+        
+    # Calculate total deficits for the period
+    total_sensor_deficit = df_sorted['deficit_sensor'].sum()
+    total_conservative_deficit = df_sorted['deficit_conservative'].sum()
+    avg_sensor_deficit = df_sorted['deficit_sensor'].mean()
+    avg_conservative_deficit = df_sorted['deficit_conservative'].mean()
+    
+    # Add explanation to legend with totals
+    plt.plot([], [], label='S: Déficit capteurs', linestyle='', marker='')
+    plt.plot([], [], label='C: Déficit conservateur', linestyle='', marker='')
+    plt.plot([], [], label=f'Total S: {int(total_sensor_deficit):,} kcal ({int(avg_sensor_deficit):,} kcal/jour)', 
+             linestyle='', marker='')
+    plt.plot([], [], label=f'Total C: {int(total_conservative_deficit):,} kcal ({int(avg_conservative_deficit):,} kcal/jour)', 
+             linestyle='', marker='')
+    
+    # Personnalise le graphique
+    plt.title(f'Bilan calorique quotidien (derniers {days} jours)')
+    plt.xlabel('Date')
+    plt.ylabel('Calories (kcal)')
+    plt.grid(True, linestyle='--', alpha=0.7)
+    plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+    
+    # Rotation des dates pour une meilleure lisibilité
+    plt.xticks(rotation=45)
+    
+    # Adjust layout with more space at the top and right for annotations
+    plt.gcf().set_size_inches(14, 8)  # Wider figure to accommodate legend
+    plt.tight_layout()
+    
+    if save_path:
+        # Create directory if it doesn't exist
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        
+        # Save with tight layout and high DPI
+        plt.savefig(save_path, bbox_inches='tight', dpi=300, facecolor='white')
+        print(f"Successfully saved figure to {save_path}")
+        plt.close()
+    else:
+        plt.show()
+
+def generate_daily_charts(days: int = 30):
+
+    user_id = UUID("a3ded56b-a4c6-49ef-8953-b8f1b0648145")
+    """Generate and send daily health charts for a user."""
+    # Create images directory if it doesn't exist
+    os.makedirs('images', exist_ok=True)
+    
+    # Get database session
+    db = next(get_db())
+    
+    # Fetch health data
+    health_data = fetch_health_data(db, user_id, days)
+    
+    # Analyze weight evolution
+    weight_analysis = analyze_weight_evolution(health_data)
+    
+    # Generate and save charts
+    plot_weight_evolution(
+        weight_analysis, 
+        days=days, 
+        save_path='images/weight_evolution_month.png'
+    )
+
+    plot_daily_calories(
+        weight_analysis, 
+        days=days, 
+        save_path='images/daily_calories_month.png'
+    )
+
+    analyze_macronutrient_distribution(
+        health_data, 
+        days=days, 
+        save_path='images/macronutrients_month.png'
+    )
+    
+    # Send charts to Slack
+    slack = SlackNotifier()
+    
+    if not settings.SLACK_CHANNEL_ID:
+        print("Warning: SLACK_CHANNEL_ID not set in environment variables")
+        return
+        
+    slack.send_weight_analysis(
+        monthly_chart_path='images/weight_evolution_month.png',
+        macronutrients_month_path='images/macronutrients_month.png',
+        daily_calories_month_path='images/daily_calories_month.png',
+        channel=settings.SLACK_CHANNEL_ID
+    )
+        
+    db.close()
+
+if __name__ == "__main__":
+    # For testing purposes  # Replace with actual user ID
+    generate_daily_charts()

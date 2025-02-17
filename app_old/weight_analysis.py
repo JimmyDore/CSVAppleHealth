@@ -294,9 +294,7 @@ def plot_daily_calories(analysis_df, days=30, save_path=None):
                 bbox=dict(boxstyle='round,pad=0.3', fc='white', ec='gray', alpha=0.8)
             )
             annotation_count += 1
-    
-    print(f"\nTotal annotations added: {annotation_count}")
-    
+        
     # Calculate total deficits for the period
     total_sensor_deficit = df_sorted['deficit_sensor'].sum()
     total_conservative_deficit = df_sorted['deficit_conservative'].sum()
