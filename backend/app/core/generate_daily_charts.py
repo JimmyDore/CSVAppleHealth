@@ -78,10 +78,34 @@ def fetch_health_data(db, user_id, days=30):
     
     return pivoted_df
 
+def calculate_bmr(weight, height_cm, age, is_male=True):
+    """Calcule le métabolisme de base (BMR) selon la formule de Mifflin-St Jeor.
+    
+    Args:
+        weight: poids en kg
+        height_cm: taille en cm
+        age: âge en années
+        is_male: True si homme, False si femme
+    
+    Returns:
+        BMR en kcal/jour
+    """
+    bmr = (10 * weight) + (6.25 * height_cm) - (5 * age)
+    if is_male:
+        bmr += 5
+    else:
+        bmr -= 161
+    return bmr
+
 def analyze_weight_evolution(health_data):
     """Analyse l'évolution du poids et calcule les déficits caloriques."""
     # Copie du DataFrame pour éviter de modifier l'original
     analysis_df = health_data.copy()
+    
+    # Paramètres de l'utilisateur
+    HEIGHT_CM = 176  # Votre taille en cm
+    AGE = 29        # Votre âge
+    IS_MALE = True  # Votre genre
     
     # Crée des colonnes temporaires avec les nouveaux noms
     analysis_df['active_energy'] = pd.to_numeric(analysis_df['Active Energy (kcal)'], errors='coerce')
@@ -89,6 +113,16 @@ def analyze_weight_evolution(health_data):
     analysis_df['resting_energy'] = pd.to_numeric(analysis_df['Resting Energy (kcal)'], errors='coerce')
     analysis_df['weight'] = pd.to_numeric(analysis_df['Weight/Body Mass (kg)'], errors='coerce')
 
+    # Forward fill weight values to use last known weight
+    analysis_df['weight_for_bmr'] = analysis_df['weight'].fillna(method='ffill')
+    # Backward fill for the first days if no weight is available
+    analysis_df['weight_for_bmr'] = analysis_df['weight_for_bmr'].fillna(method='bfill')
+    
+    # Calcul du BMR théorique pour chaque jour en fonction du poids
+    analysis_df['theoretical_bmr'] = analysis_df['weight_for_bmr'].apply(
+        lambda w: calculate_bmr(w, HEIGHT_CM, AGE, IS_MALE)
+    )
+    
     # Shift weight data backward by one day to align with previous day's calories
     analysis_df['weight'] = analysis_df['weight'].shift(1)
 
@@ -109,8 +143,8 @@ def analyze_weight_evolution(health_data):
     # Calcul du déficit calorique moins optimiste
     analysis_df.loc[mask, 'calory_deficit_conservative'] = (
         analysis_df.loc[mask, 'dietary_energy'] 
-        - (analysis_df.loc[mask, 'active_energy'] / 2)  # Division par 2 pour être moins optimiste
-        - 1800  # Resting energy fixé à 1800
+        - (analysis_df.loc[mask, 'active_energy'] / 1.3)  # Division par 1.3 au lieu de 2
+        - analysis_df.loc[mask, 'theoretical_bmr']  # Utilisation du BMR théorique au lieu de 1800 fixe
     )
     
     # Calcul de la variation de poids théorique (1kg = 7700kcal)
@@ -178,9 +212,9 @@ def plot_weight_evolution(analysis_df, days=30, save_path=None):
     plt.plot(weight_data['Date'], weight_data['weight'], 
              label='Poids réel', marker='o', linewidth=2, linestyle='-')
     plt.plot(df_sorted['Date'], df_sorted['theoretical_weight_sensor'], 
-             label='Poids théorique (capteurs)', linestyle='--')
+             label='Estimation du poids avec déficit calorique APPLE WATCH (énergie activité capteurs + énergie repos capteurs)', linestyle='--')
     plt.plot(df_sorted['Date'], df_sorted['theoretical_weight_conservative'], 
-             label='Poids théorique (conservateur)', linestyle=':')
+             label='Estimation du poids avec déficit calorique LESS OPTIMISTIC (énergie activité capteurs / 1.3 + énergie théorique)', linestyle=':')
     
     # Personnalise le graphique
     plt.title(f'Évolution du poids : réel vs théorique (derniers {days} jours)')
@@ -305,7 +339,7 @@ def plot_daily_calories(analysis_df, days=30, save_path=None):
     df_sorted['total_calories_sensor'] = df_sorted['active_energy'] + df_sorted['resting_energy']
     
     # Calcul des calories totales dépensées (version conservative)
-    df_sorted['total_calories_conservative'] = (df_sorted['active_energy'] / 2) + 1800
+    df_sorted['total_calories_conservative'] = (df_sorted['active_energy'] / 1.3) + df_sorted['theoretical_bmr']
 
     # Create figure with larger height to accommodate annotations
     plt.figure(figsize=(14, 8))  # Increased height from 6 to 8
