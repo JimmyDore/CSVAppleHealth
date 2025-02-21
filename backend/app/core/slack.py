@@ -102,6 +102,7 @@ class SlackNotifier:
                             monthly_chart_path, 
                             macronutrients_month_path,
                             daily_calories_month_path, 
+                            cardio_dashboard_path,
                             channel
                             ):
         """Send weight analysis charts to Slack."""
@@ -116,7 +117,8 @@ class SlackNotifier:
             for file_path, title in [
                 (monthly_chart_path, "Évolution du poids (30 jours)"),
                 (macronutrients_month_path, "Macronutriments (30 jours)"),
-                (daily_calories_month_path, "Bilan calorique quotidien (30 jours)")
+                (daily_calories_month_path, "Bilan calorique quotidien (30 jours)"),
+                (cardio_dashboard_path, "Dashboard cardio (30 jours)")
             ]:
                 self.upload_file(
                     file_path=file_path,

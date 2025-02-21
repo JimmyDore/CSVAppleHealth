@@ -452,8 +452,148 @@ def plot_daily_calories(analysis_df, days=30, save_path=None):
     else:
         plt.show()
 
-def generate_daily_charts(days: int = 30):
+def fetch_cardio_data(db, user_id, days=30):
+    """Fetch cardiovascular-related metrics from database."""
+    end_date = datetime.now().date()
+    start_date = end_date - timedelta(days=days)
+    
+    metrics = [
+        'heart_rate',              # Heart rate (count/min)
+        'vo2_max',                 # VO2 max (ml/(kg·min))
+        'cardio_recovery',         # Recovery rate (count/min)
+        'physical_effort',         # Exercise intensity (kcal/hr·kg)
+        'apple_exercise_time'      # Exercise duration (min)
+    ]
+    
+    # Query data
+    stmt = select(HealthMetric).where(
+        HealthMetric.user_id == user_id,
+        HealthMetric.date >= start_date,
+        HealthMetric.date <= end_date,
+        HealthMetric.metric.in_(metrics)
+    ).order_by(HealthMetric.date.asc())
+    
+    results = db.execute(stmt).scalars().all()
+    
+    # Convert to DataFrame
+    data = []
+    for record in results:
+        data.append({
+            'Date': record.date,
+            'metric': record.metric,
+            'value': record.quantity,
+            'units': record.units
+        })
+    
+    df = pd.DataFrame(data)
+    
+    # Pivot the data to get metrics as columns
+    pivoted_df = df.pivot(
+        index='Date',
+        columns='metric',
+        values='value'
+    ).reset_index()
+    
+    # Rename columns to more readable format
+    column_mapping = {
+        'heart_rate': 'Resting Heart Rate (bpm)',
+        'vo2_max': 'VO2 Max (ml/kg/min)',
+        'cardio_recovery': 'Heart Rate Recovery (bpm)',
+        'apple_exercise_time': 'Exercise Duration (min)',
+        'physical_effort': 'Exercise Intensity (kcal/hr·kg)'
+    }
+    pivoted_df.rename(columns=column_mapping, inplace=True)
+    
+    return pivoted_df
 
+def plot_cardio_dashboard(cardio_data, days=30, save_path=None):
+    """Create a multi-panel cardiovascular health dashboard."""
+    # Convert Date to datetime if needed
+    cardio_data['Date'] = pd.to_datetime(cardio_data['Date'])
+    
+    # Create figure with 3 subplots
+    fig = plt.figure(figsize=(15, 12))
+    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1, 1], hspace=0.3)
+    
+    # Panel 1: VO2 Max and Resting Heart Rate
+    ax1 = fig.add_subplot(gs[0])
+    
+    # Plot Resting Heart Rate
+    line1 = ax1.plot(cardio_data['Date'], cardio_data['Resting Heart Rate (bpm)'],
+                     color='red', label='Resting Heart Rate', marker='o')
+    ax1.set_ylabel('Resting Heart Rate (bpm)', color='red')
+    ax1.tick_params(axis='y', labelcolor='red')
+    
+    # Create second y-axis for VO2 Max
+    ax1_twin = ax1.twinx()
+    line2 = ax1_twin.plot(cardio_data['Date'], cardio_data['VO2 Max (ml/kg/min)'],
+                         color='blue', label='VO2 Max', marker='s')
+    ax1_twin.set_ylabel('VO2 Max (ml/kg/min)', color='blue')
+    ax1_twin.tick_params(axis='y', labelcolor='blue')
+    
+    # Add legend
+    lines = line1 + line2
+    labels = [l.get_label() for l in lines]
+    ax1.legend(lines, labels, loc='upper left')
+    
+    # Panel 2: Exercise Duration and Intensity
+    ax2 = fig.add_subplot(gs[1])
+    
+    # Plot Exercise Duration as bars
+    bars = ax2.bar(cardio_data['Date'], cardio_data['Exercise Duration (min)'],
+                   alpha=0.3, color='green', label='Exercise Duration')
+    ax2.set_ylabel('Exercise Duration (min)', color='green')
+    ax2.tick_params(axis='y', labelcolor='green')
+    
+    # Create second y-axis for Intensity
+    ax2_twin = ax2.twinx()
+    line3 = ax2_twin.plot(cardio_data['Date'], cardio_data['Exercise Intensity (kcal/hr·kg)'],
+                         color='orange', label='Intensity', marker='o')
+    ax2_twin.set_ylabel('Exercise Intensity (kcal/hr·kg)', color='orange')
+    ax2_twin.tick_params(axis='y', labelcolor='orange')
+    
+    # Add legend
+    lines = [bars, line3[0]]
+    labels = [l.get_label() for l in lines]
+    ax2.legend(lines, labels, loc='upper left')
+    
+    # Panel 3: Heart Rate Recovery
+    ax3 = fig.add_subplot(gs[2])
+    ax3.plot(cardio_data['Date'], cardio_data['Heart Rate Recovery (bpm)'],
+             color='purple', label='Heart Rate Recovery', marker='o')
+    ax3.set_ylabel('Heart Rate Recovery (bpm)')
+    ax3.legend(loc='upper left')
+    
+    # Add weekend highlighting to all panels
+    for ax in [ax1, ax2, ax3]:
+        date_range = pd.date_range(start=cardio_data['Date'].min(),
+                                 end=cardio_data['Date'].max())
+        for date in date_range:
+            if date.weekday() >= 5:  # Weekend
+                ax.axvspan(date, date + pd.Timedelta(days=1),
+                          alpha=0.1, color='gray')
+    
+    # Common formatting
+    for ax in [ax1, ax2, ax3]:
+        ax.grid(True, linestyle='--', alpha=0.7)
+        ax.tick_params(axis='x', rotation=45)
+    
+    # Set title
+    fig.suptitle(f'Cardiovascular Health Dashboard (Last {days} Days)',
+                 fontsize=16, y=0.95)
+    
+    # Adjust layout
+    plt.tight_layout()
+    
+    if save_path:
+        # Create directory if it doesn't exist
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        plt.savefig(save_path, bbox_inches='tight', dpi=300)
+        plt.close()
+    else:
+        plt.show()
+
+def generate_daily_charts(days: int = 30):
     user_id = UUID("a3ded56b-a4c6-49ef-8953-b8f1b0648145")
     """Generate and send daily health charts for a user."""
     # Create images directory if it doesn't exist
@@ -464,6 +604,7 @@ def generate_daily_charts(days: int = 30):
     
     # Fetch health data
     health_data = fetch_health_data(db, user_id, days)
+    cardio_data = fetch_cardio_data(db, user_id, days)
     
     # Analyze weight evolution
     weight_analysis = analyze_weight_evolution(health_data)
@@ -487,6 +628,13 @@ def generate_daily_charts(days: int = 30):
         save_path='images/macronutrients_month.png'
     )
     
+    # Add cardiovascular dashboard
+    plot_cardio_dashboard(
+        cardio_data,
+        days=days,
+        save_path='images/cardio_dashboard_month.png'
+    )
+    
     # Send charts to Slack
     slack = SlackNotifier()
     
@@ -498,6 +646,7 @@ def generate_daily_charts(days: int = 30):
         monthly_chart_path='images/weight_evolution_month.png',
         macronutrients_month_path='images/macronutrients_month.png',
         daily_calories_month_path='images/daily_calories_month.png',
+        cardio_dashboard_path='images/cardio_dashboard_month.png',
         channel=settings.SLACK_CHANNEL_ID
     )
         
