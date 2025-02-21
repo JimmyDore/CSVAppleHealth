@@ -81,6 +81,10 @@ def analyze_weight_evolution(health_data):
     analysis_df['resting_energy'] = pd.to_numeric(analysis_df['Resting Energy (kcal)'], errors='coerce')
     analysis_df['weight'] = pd.to_numeric(analysis_df['Weight/Body Mass (kg)'], errors='coerce')
 
+    # Shift caloric data forward by one day to align with next day's weight
+    analysis_df['active_energy'] = analysis_df['active_energy'].shift(-1)
+    analysis_df['dietary_energy'] = analysis_df['dietary_energy'].shift(-1)
+    analysis_df['resting_energy'] = analysis_df['resting_energy'].shift(-1)
 
     # Initialise les colonnes de déficit calorique avec NaN
     analysis_df['calory_deficit_sensor'] = pd.NA
