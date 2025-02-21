@@ -131,11 +131,17 @@ def plot_weight_evolution(analysis_df, days=30, save_path=None):
     # Trie les données par date
     df_sorted = analysis_df.sort_values('Date')
 
-    # Calcule les poids théoriques cumulés à partir de 82kg
-    # Get the oldest weight in the data as starting point
-    START_WEIGHT = analysis_df.loc[analysis_df['weight'].notna(), 'weight'].iloc[0]
-    df_sorted['theoretical_weight_sensor'] = START_WEIGHT + df_sorted['weight_change_sensor'].cumsum()
-    df_sorted['theoretical_weight_conservative'] = START_WEIGHT + df_sorted['weight_change_conservative'].cumsum()
+    # Find the first date where we have caloric data
+    first_caloric_date = df_sorted[df_sorted['weight_change_sensor'].notna()].iloc[0]['Date']
+    
+    # Find the closest weight measurement to this date
+    weight_measurements = df_sorted[df_sorted['weight'].notna()].copy()
+    closest_weight_row = weight_measurements.iloc[(weight_measurements['Date'] - first_caloric_date).abs().argsort()[0]]
+    closest_weight = closest_weight_row['weight']
+
+    # Calculate theoretical weights from this starting point
+    df_sorted['theoretical_weight_sensor'] = closest_weight + df_sorted['weight_change_sensor'].cumsum()
+    df_sorted['theoretical_weight_conservative'] = closest_weight + df_sorted['weight_change_conservative'].cumsum()
 
     # Crée le graphique
     plt.figure(figsize=(12, 6))
