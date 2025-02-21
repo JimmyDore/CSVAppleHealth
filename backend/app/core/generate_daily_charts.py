@@ -13,7 +13,7 @@ from uuid import UUID
 
 def fetch_health_data(db, user_id, days=30):
     """Fetch health data from database for the specified user and time period."""
-    end_date = datetime.now().date() - timedelta(days=1)
+    end_date = datetime.now().date()
     start_date = end_date - timedelta(days=days)
     
     # Define metrics we need
@@ -33,9 +33,17 @@ def fetch_health_data(db, user_id, days=30):
         HealthMetric.date >= start_date,
         HealthMetric.date <= end_date,
         HealthMetric.metric.in_(metrics)
-    )
+    ).order_by(HealthMetric.date.asc())
+    
+    # Print some debug info
+    print(f"Fetching data from {start_date} to {end_date}")
     
     results = db.execute(stmt).scalars().all()
+    
+    # Debug: print the date range we got
+    if results:
+        dates = [r.date for r in results]
+        print(f"Got data from {min(dates)} to {max(dates)}")
     
     # Convert to DataFrame
     data = []
@@ -81,10 +89,8 @@ def analyze_weight_evolution(health_data):
     analysis_df['resting_energy'] = pd.to_numeric(analysis_df['Resting Energy (kcal)'], errors='coerce')
     analysis_df['weight'] = pd.to_numeric(analysis_df['Weight/Body Mass (kg)'], errors='coerce')
 
-    # Shift caloric data forward by one day to align with next day's weight
-    analysis_df['active_energy'] = analysis_df['active_energy'].shift(-1)
-    analysis_df['dietary_energy'] = analysis_df['dietary_energy'].shift(-1)
-    analysis_df['resting_energy'] = analysis_df['resting_energy'].shift(-1)
+    # Shift weight data backward by one day to align with previous day's calories
+    analysis_df['weight'] = analysis_df['weight'].shift(1)
 
     # Initialise les colonnes de déficit calorique avec NaN
     analysis_df['calory_deficit_sensor'] = pd.NA
@@ -132,15 +138,25 @@ def plot_weight_evolution(analysis_df, days=30, save_path=None):
     # Convertit la colonne Date en datetime si ce n'est pas déjà fait
     analysis_df['Date'] = pd.to_datetime(analysis_df['Date'])
 
-    # Trie les données par date
-    df_sorted = analysis_df.sort_values('Date')
+    # Trie les données par date (ascending order)
+    df_sorted = analysis_df.sort_values('Date', ascending=True)
 
-    # Find the first date where we have caloric data
-    first_caloric_date = df_sorted[df_sorted['weight_change_sensor'].notna()].iloc[0]['Date']
+    # Find the first date where we have caloric data (first in chronological order)
+    caloric_mask = df_sorted['weight_change_sensor'].notna()
+    if not caloric_mask.any():
+        print("No caloric data found")
+        return
+    first_caloric_date = df_sorted[caloric_mask]['Date'].iloc[0]
     
     # Find the closest weight measurement to this date
-    weight_measurements = df_sorted[df_sorted['weight'].notna()].copy()
-    closest_weight_row = weight_measurements.iloc[(weight_measurements['Date'] - first_caloric_date).abs().argsort()[0]]
+    weight_mask = df_sorted['weight'].notna()
+    if not weight_mask.any():
+        print("No weight data found")
+        return
+    
+    weight_measurements = df_sorted[weight_mask]
+    time_diff = (weight_measurements['Date'] - first_caloric_date).abs()
+    closest_weight_row = weight_measurements.iloc[time_diff.argmin()]
     closest_weight = closest_weight_row['weight']
 
     # Calculate theoretical weights from this starting point
@@ -349,12 +365,7 @@ def plot_daily_calories(analysis_df, days=30, save_path=None):
                 row['total_calories_sensor'],
                 row['total_calories_conservative']
             ) + (y_range * 0.15)
-            
-            # Debug print annotation details
-            print(f"\nAdding annotation for {row['Date'].date()}:")
-            print(f"Text: {sensor_text}\n{cons_text}")
-            print(f"Position: date={row['Date']}, y={y_pos}")
-            
+                        
             # Add text annotation using the date directly instead of index
             annotation = plt.annotate(
                 f"{sensor_text}\n{cons_text}",
