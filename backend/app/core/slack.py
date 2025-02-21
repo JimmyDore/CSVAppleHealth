@@ -106,29 +106,27 @@ class SlackNotifier:
                             ):
         """Send weight analysis charts to Slack."""
         try:
-            # Send a message with all the charts
+            # Send initial message
             self.client.chat_postMessage(
                 channel=channel,
                 text="📊 *Mise à jour des analyses de santé*\n\n• 📈 Évolution du poids sur 30 jours\n• 🥑 Distribution des macronutriments\n• 🔥 Bilan calorique quotidien"
             )
 
-            monthly_chart = self.client.files_upload_v2(
-                channel=channel,
-                file=monthly_chart_path,
-                title="Évolution du poids (30 jours)"
-            )
-            macro_month = self.client.files_upload_v2(
-                channel=channel,
-                file=macronutrients_month_path,
-                title="Macronutriments (30 jours)"
-            )
-            daily_calories = self.client.files_upload_v2(
-                channel=channel,
-                file=daily_calories_month_path,
-                title="Bilan calorique quotidien (30 jours)"
-            )            
+            # Upload each chart using the new upload method
+            for file_path, title in [
+                (monthly_chart_path, "Évolution du poids (30 jours)"),
+                (macronutrients_month_path, "Macronutriments (30 jours)"),
+                (daily_calories_month_path, "Bilan calorique quotidien (30 jours)")
+            ]:
+                self.upload_file(
+                    file_path=file_path,
+                    channels=channel,
+                    initial_comment=title
+                )
+
         except Exception as e:
-            print(f"Error sending charts to Slack: {e}")
+            logger.error(f"Error sending charts to Slack: {str(e)}")
+            raise
 
     def list_channels(self):
         """List all channels the bot has access to."""
