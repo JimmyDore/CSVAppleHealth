@@ -1,3 +1,4 @@
+import time
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 import os
@@ -99,9 +100,7 @@ class SlackNotifier:
             raise
 
     def send_weight_analysis(self, 
-                            monthly_chart_path, 
-                            macronutrients_month_path,
-                            daily_calories_month_path, 
+                            weight_nutrition_dashboard_path, 
                             cardio_dashboard_path,
                             channel
                             ):
@@ -110,21 +109,28 @@ class SlackNotifier:
             # Send initial message
             self.client.chat_postMessage(
                 channel=channel,
-                text="📊 *Mise à jour des analyses de santé*\n\n• 📈 Évolution du poids sur 30 jours\n• 🥑 Distribution des macronutriments\n• 🔥 Bilan calorique quotidien"
+                text="📊 *Mise à jour des analyses de santé*"
             )
 
-            # Upload each chart using the new upload method
-            for file_path, title in [
-                (monthly_chart_path, "Évolution du poids (30 jours)"),
-                (macronutrients_month_path, "Macronutriments (30 jours)"),
-                (daily_calories_month_path, "Bilan calorique quotidien (30 jours)"),
-                (cardio_dashboard_path, "Dashboard cardio (30 jours)")
-            ]:
-                self.upload_file(
-                    file_path=file_path,
-                    channels=channel,
-                    initial_comment=title
-                )
+            self.upload_file(
+                file_path=weight_nutrition_dashboard_path,
+                channels=channel,
+                initial_comment="⚖️ *Poids et Nutrition (30 jours)*\n\n"
+                              "• 📈 Évolution du poids\n"
+                              "• 🥑 Distribution des macronutriments\n"
+                              "• 🔥 Bilan calorique quotidien"
+            )
+
+            time.sleep(3)
+
+            self.upload_file(
+                file_path=cardio_dashboard_path,
+                channels=channel,
+                initial_comment="❤️ *Santé Cardiovasculaire (30 jours)*\n\n"
+                              "• 💗 Fréquence cardiaque au repos et VO2 Max\n"
+                              "• ⏱️ Durée et intensité des exercices\n"
+                              "• 📉 Récupération cardiaque"
+            )
 
         except Exception as e:
             logger.error(f"Error sending charts to Slack: {str(e)}")
