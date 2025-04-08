@@ -471,8 +471,13 @@ def fetch_cardio_data(db, user_id, days=30):
 
 def plot_cardio_dashboard(cardio_data, days=30, save_path=None):
     """Create a multi-panel cardiovascular health dashboard."""
-    # Convert Date to datetime if needed
+    # Convert Date to datetime if needed and sort
     cardio_data['Date'] = pd.to_datetime(cardio_data['Date'])
+    cardio_data = cardio_data.sort_values('Date')
+    
+    # Filter for the last N days
+    cutoff_date = pd.Timestamp.now() - pd.Timedelta(days=days)
+    cardio_data = cardio_data[cardio_data['Date'] > cutoff_date]
     
     # Create figure with 3 subplots
     fig = plt.figure(figsize=(15, 12))
@@ -481,16 +486,22 @@ def plot_cardio_dashboard(cardio_data, days=30, save_path=None):
     # Panel 1: VO2 Max and Resting Heart Rate
     ax1 = fig.add_subplot(gs[0])
     
-    # Plot Resting Heart Rate
-    line1 = ax1.plot(cardio_data['Date'], cardio_data['Resting Heart Rate (bpm)'],
-                     color='red', label='Resting Heart Rate', marker='o')
+    # Plot Resting Heart Rate with interpolation
+    mask = cardio_data['Resting Heart Rate (bpm)'].notna()
+    line1 = ax1.plot(cardio_data.loc[mask, 'Date'], 
+                     cardio_data.loc[mask, 'Resting Heart Rate (bpm)'],
+                     color='red', label='Resting Heart Rate', 
+                     marker='o', linestyle='-', linewidth=1.5)
     ax1.set_ylabel('Resting Heart Rate (bpm)', color='red')
     ax1.tick_params(axis='y', labelcolor='red')
     
     # Create second y-axis for VO2 Max
     ax1_twin = ax1.twinx()
-    line2 = ax1_twin.plot(cardio_data['Date'], cardio_data['VO2 Max (ml/kg/min)'],
-                         color='blue', label='VO2 Max', marker='s')
+    mask = cardio_data['VO2 Max (ml/kg/min)'].notna()
+    line2 = ax1_twin.plot(cardio_data.loc[mask, 'Date'],
+                         cardio_data.loc[mask, 'VO2 Max (ml/kg/min)'],
+                         color='blue', label='VO2 Max',
+                         marker='s', linestyle='-', linewidth=1.5)
     ax1_twin.set_ylabel('VO2 Max (ml/kg/min)', color='blue')
     ax1_twin.tick_params(axis='y', labelcolor='blue')
     
@@ -503,15 +514,20 @@ def plot_cardio_dashboard(cardio_data, days=30, save_path=None):
     ax2 = fig.add_subplot(gs[1])
     
     # Plot Exercise Duration as bars
-    bars = ax2.bar(cardio_data['Date'], cardio_data['Exercise Duration (min)'],
+    mask = cardio_data['Exercise Duration (min)'].notna()
+    bars = ax2.bar(cardio_data.loc[mask, 'Date'], 
+                   cardio_data.loc[mask, 'Exercise Duration (min)'],
                    alpha=0.3, color='green', label='Exercise Duration')
     ax2.set_ylabel('Exercise Duration (min)', color='green')
     ax2.tick_params(axis='y', labelcolor='green')
     
     # Create second y-axis for Intensity
     ax2_twin = ax2.twinx()
-    line3 = ax2_twin.plot(cardio_data['Date'], cardio_data['Exercise Intensity (kcal/hr·kg)'],
-                         color='orange', label='Intensity', marker='o')
+    mask = cardio_data['Exercise Intensity (kcal/hr·kg)'].notna()
+    line3 = ax2_twin.plot(cardio_data.loc[mask, 'Date'],
+                         cardio_data.loc[mask, 'Exercise Intensity (kcal/hr·kg)'],
+                         color='orange', label='Intensity',
+                         marker='o', linestyle='-', linewidth=1.5)
     ax2_twin.set_ylabel('Exercise Intensity (kcal/hr·kg)', color='orange')
     ax2_twin.tick_params(axis='y', labelcolor='orange')
     
@@ -522,8 +538,11 @@ def plot_cardio_dashboard(cardio_data, days=30, save_path=None):
     
     # Panel 3: Heart Rate Recovery
     ax3 = fig.add_subplot(gs[2])
-    ax3.plot(cardio_data['Date'], cardio_data['Heart Rate Recovery (bpm)'],
-             color='purple', label='Heart Rate Recovery', marker='o')
+    mask = cardio_data['Heart Rate Recovery (bpm)'].notna()
+    ax3.plot(cardio_data.loc[mask, 'Date'],
+             cardio_data.loc[mask, 'Heart Rate Recovery (bpm)'],
+             color='purple', label='Heart Rate Recovery',
+             marker='o', linestyle='-', linewidth=1.5)
     ax3.set_ylabel('Heart Rate Recovery (bpm)')
     ax3.legend(loc='upper left')
     
@@ -626,7 +645,7 @@ def plot_weight_and_calories_dashboard(analysis_df, health_data, days=30, save_p
     else:
         plt.show()
 
-def generate_daily_charts(days: int = 30):
+def generate_daily_charts(days: int = 60):
     user_id = UUID("a3ded56b-a4c6-49ef-8953-b8f1b0648145")
     """Generate and send daily health charts for a user."""
     # Create images directory if it doesn't exist
