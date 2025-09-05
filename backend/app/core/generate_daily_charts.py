@@ -646,50 +646,55 @@ def plot_weight_and_calories_dashboard(analysis_df, health_data, days=30, save_p
         plt.show()
 
 def generate_daily_charts(days: int = 60):
-    user_id = UUID("a3ded56b-a4c6-49ef-8953-b8f1b0648145")
-    """Generate and send daily health charts for a user."""
-    # Create images directory if it doesn't exist
-    os.makedirs('images', exist_ok=True)
-    
-    # Get database session
-    db = next(get_db())
-    
-    # Fetch health data
-    health_data = fetch_health_data(db, user_id, days)
-    cardio_data = fetch_cardio_data(db, user_id, days)
-    
-    # Analyze weight evolution
-    weight_analysis = analyze_weight_evolution(health_data)
-    
-    # Generate and save dashboards
-    plot_weight_and_calories_dashboard(
-        weight_analysis,
-        health_data,
-        days=days,
-        save_path='images/weight_nutrition_dashboard.png'
-    )
-    
-    # Add cardiovascular dashboard
-    plot_cardio_dashboard(
-        cardio_data,
-        days=days,
-        save_path='images/cardio_dashboard_month.png'
-    )
-    
-    # Send charts to Slack
-    slack = SlackNotifier()
-    
-    if not settings.SLACK_CHANNEL_ID:
-        print("Warning: SLACK_CHANNEL_ID not set in environment variables")
-        return
+    try:
+        user_id = UUID("a3ded56b-a4c6-49ef-8953-b8f1b0648145")
+        """Generate and send daily health charts for a user."""
+        # Create images directory if it doesn't exist
+        os.makedirs('images', exist_ok=True)
         
-    slack.send_weight_analysis(
-        weight_nutrition_dashboard_path='images/weight_nutrition_dashboard.png',
-        cardio_dashboard_path='images/cardio_dashboard_month.png',
-        channel=settings.SLACK_CHANNEL_ID
-    )
+        # Get database session
+        db = next(get_db())
         
-    db.close()
+        # Fetch health data
+        health_data = fetch_health_data(db, user_id, days)
+        cardio_data = fetch_cardio_data(db, user_id, days)
+        
+        # Analyze weight evolution
+        weight_analysis = analyze_weight_evolution(health_data)
+        
+        # Generate and save dashboards
+        plot_weight_and_calories_dashboard(
+            weight_analysis,
+            health_data,
+            days=days,
+            save_path='images/weight_nutrition_dashboard.png'
+        )
+        
+        # Add cardiovascular dashboard
+        plot_cardio_dashboard(
+            cardio_data,
+            days=days,
+            save_path='images/cardio_dashboard_month.png'
+        )
+        
+        # Send charts to Slack
+        slack = SlackNotifier()
+        
+        if not settings.SLACK_CHANNEL_ID:
+            print("Warning: SLACK_CHANNEL_ID not set in environment variables")
+            return
+            
+        slack.send_weight_analysis(
+            weight_nutrition_dashboard_path='images/weight_nutrition_dashboard.png',
+            cardio_dashboard_path='images/cardio_dashboard_month.png',
+            channel=settings.SLACK_CHANNEL_ID
+        )
+            
+        db.close()
+    except Exception as e:
+        slack = SlackNotifier()
+        slack.send_error_message(f"Error generating daily charts: {str(e)}")
+        raise
 
 if __name__ == "__main__":
     # For testing purposes  # Replace with actual user ID

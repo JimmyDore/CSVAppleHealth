@@ -136,6 +136,17 @@ class SlackNotifier:
             logger.error(f"Error sending charts to Slack: {str(e)}")
             raise
 
+    def send_error_message(self, error_message, channel):
+        """Send an error message to Slack."""
+        try:
+            self.client.chat_postMessage(
+                channel=channel,
+                text=f"❌ *Erreur* : {error_message}"
+            )
+        except Exception as e:
+            logger.error(f"Error sending error message to Slack: {str(e)}")
+            raise
+
     def list_channels(self):
         """List all channels the bot has access to."""
         try:
