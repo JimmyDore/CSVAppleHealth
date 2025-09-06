@@ -1,3 +1,4 @@
+import traceback
 import matplotlib
 matplotlib.use('Agg')  # Add this at the top of the file, before importing pyplot
 import pandas as pd
@@ -74,6 +75,7 @@ def fetch_health_data(db, user_id, days=30):
         'carbohydrates': 'Carbohydrates (g)',
         'total_fat': 'Total Fat (g)'
     }
+    
     pivoted_df.rename(columns=column_mapping, inplace=True)
     
     return pivoted_df
@@ -107,6 +109,20 @@ def analyze_weight_evolution(health_data):
     AGE = 29        # Votre âge
     IS_MALE = True  # Votre genre
     
+    # Check for required columns and add them if missing
+    required_columns = {
+        'Active Energy (kcal)': 'active_energy',
+        'Dietary Energy (kcal)': 'dietary_energy', 
+        'Resting Energy (kcal)': 'resting_energy',
+        'Weight/Body Mass (kg)': 'weight'
+    }
+    
+    # Add missing columns with NaN values
+    for col_name in required_columns.keys():
+        if col_name not in analysis_df.columns:
+            print(f"Warning: Column '{col_name}' not found in data, adding with NaN values")
+            analysis_df[col_name] = pd.NA
+    
     # Crée des colonnes temporaires avec les nouveaux noms
     analysis_df['active_energy'] = pd.to_numeric(analysis_df['Active Energy (kcal)'], errors='coerce')
     analysis_df['dietary_energy'] = pd.to_numeric(analysis_df['Dietary Energy (kcal)'], errors='coerce')
@@ -114,9 +130,9 @@ def analyze_weight_evolution(health_data):
     analysis_df['weight'] = pd.to_numeric(analysis_df['Weight/Body Mass (kg)'], errors='coerce')
 
     # Forward fill weight values to use last known weight
-    analysis_df['weight_for_bmr'] = analysis_df['weight'].fillna(method='ffill')
+    analysis_df['weight_for_bmr'] = analysis_df['weight'].ffill()
     # Backward fill for the first days if no weight is available
-    analysis_df['weight_for_bmr'] = analysis_df['weight_for_bmr'].fillna(method='bfill')
+    analysis_df['weight_for_bmr'] = analysis_df['weight_for_bmr'].bfill()
     
     # Calcul du BMR théorique pour chaque jour en fonction du poids
     analysis_df['theoretical_bmr'] = analysis_df['weight_for_bmr'].apply(
@@ -165,42 +181,44 @@ def plot_weight_evolution(analysis_df, days=30, save_path=None, ax=None):
     if ax is None:
         fig, ax = plt.subplots(figsize=(12, 6))
         
+        
     # Convertit la colonne Date en datetime si ce n'est pas déjà fait
     analysis_df['Date'] = pd.to_datetime(analysis_df['Date'])
 
     # Trie les données par date (ascending order)
     df_sorted = analysis_df.sort_values('Date', ascending=True)
 
-    # Find the first date where we have caloric data (first in chronological order)
-    caloric_mask = df_sorted['weight_change_sensor'].notna()
-    if not caloric_mask.any():
-        print("No caloric data found")
-        return
-    first_caloric_date = df_sorted[caloric_mask]['Date'].iloc[0]
-    
-    # Find the closest weight measurement to this date
+    # Check if we have weight data to plot
     weight_mask = df_sorted['weight'].notna()
     if not weight_mask.any():
         print("No weight data found")
         return
     
-    weight_measurements = df_sorted[weight_mask]
-    time_diff = (weight_measurements['Date'] - first_caloric_date).abs()
-    closest_weight_row = weight_measurements.iloc[time_diff.argmin()]
-    closest_weight = closest_weight_row['weight']
-
-    # Calculate theoretical weights from this starting point
-    df_sorted['theoretical_weight_sensor'] = closest_weight + df_sorted['weight_change_sensor'].cumsum()
-    df_sorted['theoretical_weight_conservative'] = closest_weight + df_sorted['weight_change_conservative'].cumsum()
-
-    # Trace les trois lignes
+    # Plot actual weight measurements
     weight_data = df_sorted[df_sorted['weight'].notna()]
     ax.plot(weight_data['Date'], weight_data['weight'], 
              label='Poids réel', marker='o', linewidth=2, linestyle='-')
-    ax.plot(df_sorted['Date'], df_sorted['theoretical_weight_sensor'], 
-             label='Estimation du poids avec déficit calorique APPLE WATCH (énergie activité capteurs + énergie repos capteurs)', linestyle='--')
-    ax.plot(df_sorted['Date'], df_sorted['theoretical_weight_conservative'], 
-             label='Estimation du poids avec déficit calorique LESS OPTIMISTIC (énergie activité capteurs / 1.3 + énergie théorique)', linestyle=':')
+    
+    # Only calculate and plot theoretical weights if we have caloric data
+    caloric_mask = df_sorted['weight_change_sensor'].notna()
+    if caloric_mask.any():
+        first_caloric_date = df_sorted[caloric_mask]['Date'].iloc[0]
+        
+        # Find the closest weight measurement to this date
+        weight_measurements = df_sorted[weight_mask]
+        time_diff = (weight_measurements['Date'] - first_caloric_date).abs()
+        closest_weight_row = weight_measurements.iloc[time_diff.argmin()]
+        closest_weight = closest_weight_row['weight']
+
+        # Calculate theoretical weights from this starting point
+        df_sorted['theoretical_weight_sensor'] = closest_weight + df_sorted['weight_change_sensor'].cumsum()
+        df_sorted['theoretical_weight_conservative'] = closest_weight + df_sorted['weight_change_conservative'].cumsum()
+
+        # Plot theoretical weight lines
+        ax.plot(df_sorted['Date'], df_sorted['theoretical_weight_sensor'], 
+                 label='Estimation du poids avec déficit calorique APPLE WATCH (énergie activité capteurs + énergie repos capteurs)', linestyle='--')
+        ax.plot(df_sorted['Date'], df_sorted['theoretical_weight_conservative'], 
+                 label='Estimation du poids avec déficit calorique LESS OPTIMISTIC (énergie activité capteurs / 1.3 + énergie théorique)', linestyle=':')
     
     # Personnalise le graphique
     ax.set_title(f'Évolution du poids : réel vs théorique (derniers {days} jours)')
@@ -240,6 +258,13 @@ def analyze_macronutrient_distribution(df, days=30, save_path=None, ax=None):
     # Filtrer les derniers jours
     cutoff_date = current_date - pd.Timedelta(days=days)
     df = df[df.index > cutoff_date]
+    
+    # Check for required macronutrient columns and add them if missing
+    macro_columns = ['Protein (g)', 'Carbohydrates (g)', 'Total Fat (g)']
+    for col_name in macro_columns:
+        if col_name not in df.columns:
+            print(f"Warning: Column '{col_name}' not found in data, adding with NaN values")
+            df[col_name] = pd.NA
     
     # Convertir les colonnes en numérique
     df['Protein (g)'] = pd.to_numeric(df['Protein (g)'], errors='coerce')
@@ -320,21 +345,23 @@ def plot_daily_calories(analysis_df, days=30, save_path=None, ax=None):
             ax.axvspan(date, date + pd.Timedelta(days=1), 
                        alpha=0.1, color='gray', label=None)
     
-    # Calculate y-axis limits before plotting
-    max_calories = max(
-        df_sorted['dietary_energy'].max(),
-        df_sorted['total_calories_sensor'].max(),
-        df_sorted['total_calories_conservative'].max()
-    )
-    min_calories = min(
-        df_sorted['dietary_energy'].min(),
-        df_sorted['total_calories_sensor'].min(),
-        df_sorted['total_calories_conservative'].min()
-    )
-    y_range = max_calories - min_calories
+    # Calculate y-axis limits before plotting, handling NaN values
+    valid_values = []
+    for col in ['dietary_energy', 'total_calories_sensor', 'total_calories_conservative']:
+        col_values = df_sorted[col].dropna()
+        if not col_values.empty:
+            valid_values.extend(col_values.tolist())
     
-    # Set y-axis limits with extra space for annotations
-    ax.set_ylim(min_calories - (y_range * 0.1), max_calories + (y_range * 0.3))
+    if valid_values:
+        max_calories = max(valid_values)
+        min_calories = min(valid_values)
+        y_range = max_calories - min_calories
+        
+        # Set y-axis limits with extra space for annotations
+        ax.set_ylim(min_calories - (y_range * 0.1), max_calories + (y_range * 0.3))
+    else:
+        # If no valid data, set default limits
+        ax.set_ylim(0, 3000)  # Default calorie range
     
     # Trace les trois lignes
     ax.plot(df_sorted['Date'], df_sorted['dietary_energy'], 
@@ -363,11 +390,11 @@ def plot_daily_calories(analysis_df, days=30, save_path=None, ax=None):
             cons_text = f"C: {'+' if cons_deficit > 0 else ''}{cons_deficit}" if cons_deficit is not None else "C: N/A"
             
             # Position annotation above the highest line for that day
-            y_pos = max(
-                row['dietary_energy'],
-                row['total_calories_sensor'],
-                row['total_calories_conservative']
-            ) + (y_range * 0.15)
+            valid_values_row = [v for v in [row['dietary_energy'], row['total_calories_sensor'], row['total_calories_conservative']] if pd.notna(v)]
+            if valid_values_row:
+                y_pos = max(valid_values_row) + (y_range * 0.15 if 'y_range' in locals() else 200)
+            else:
+                y_pos = 2000  # Default position if no valid data
                         
             # Add text annotation using the date directly instead of index
             annotation = ax.annotate(
@@ -383,10 +410,10 @@ def plot_daily_calories(analysis_df, days=30, save_path=None, ax=None):
             annotation_count += 1
         
     # Calculate total deficits for the period
-    total_sensor_deficit = df_sorted['deficit_sensor'].sum()
-    total_conservative_deficit = df_sorted['deficit_conservative'].sum()
-    avg_sensor_deficit = df_sorted['deficit_sensor'].mean()
-    avg_conservative_deficit = df_sorted['deficit_conservative'].mean()
+    total_sensor_deficit = df_sorted['deficit_sensor'].sum() if df_sorted['deficit_sensor'].notna().any() else 0
+    total_conservative_deficit = df_sorted['deficit_conservative'].sum() if df_sorted['deficit_conservative'].notna().any() else 0
+    avg_sensor_deficit = df_sorted['deficit_sensor'].mean() if df_sorted['deficit_sensor'].notna().any() else 0
+    avg_conservative_deficit = df_sorted['deficit_conservative'].mean() if df_sorted['deficit_conservative'].notna().any() else 0
     
     # Add explanation to legend with totals
     ax.plot([], [], label='S: Déficit capteurs', linestyle='', marker='')
@@ -693,7 +720,7 @@ def generate_daily_charts(days: int = 60):
         db.close()
     except Exception as e:
         slack = SlackNotifier()
-        slack.send_error_message(f"Error generating daily charts: {str(e)}")
+        slack.send_error_message(error_message=f"Error generating daily charts: {traceback.format_exc()}", channel=settings.SLACK_CHANNEL_ID)
         raise
 
 if __name__ == "__main__":
